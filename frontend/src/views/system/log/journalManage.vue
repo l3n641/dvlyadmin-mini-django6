@@ -1,7 +1,7 @@
 <template>
     <div :class="['journal-manage-container', { 'ly-is-full': isFull }]">
         <el-card class="tableSelect" ref="tableSelect" shadow="hover">
-            <lySearchBar :model="formInline" @search="search" @reset="handleEdit('','reset')">
+            <lySearchBar :model="formInline" @search="search" @reset="handleEdit(null,'reset')">
                 <template #actions-right>
                     <el-button @click="deleteAlllogs" type="danger" v-auth="'DeleteAll'">
                         全部清空
@@ -138,15 +138,12 @@
     </div>
 </template>
 
-<script setup name="journalManage">
+<script setup lang="ts" name="journalManage">
     import { ref, onMounted, onUnmounted, computed, nextTick } from 'vue'
-    import { useRoute } from 'vue-router'
     import { ElMessage, ElMessageBox } from 'element-plus'
     import {
         FullScreen,
         Warning,
-        ArrowUp,
-        Document
     } from '@element-plus/icons-vue'
     import Pagination from '@/components/Pagination.vue'
     import JournalManageDetail from './components/journalManageDetail.vue'
@@ -154,25 +151,24 @@
     import lySearchBar from '@/components/lySearchBar.vue'
     import Api from '@/api/api'
     import { useSiteThemeStore } from "@/store/siteTheme";
+    import type { PageData, PageQuery } from '@/types/api'
+    import type { OperationLog } from '@/types/system'
 
     const siteThemeStore = useSiteThemeStore()
-
-    const route = useRoute()
 
     const isFull = ref(false)
     const tableHeight = ref(500)
     const loadingPage = ref(false)
-    const tableSelect = ref(null)
-    const journalManageDetailFlag = ref(null)
-    const tableref = ref(null)
+    const tableSelect = ref<HTMLElement | null>(null)
+    const journalManageDetailFlag = ref<InstanceType<typeof JournalManageDetail> | null>(null)
 
-    const formInline = ref({
+    const formInline = ref<PageQuery & { search?: string; beginAt?: string | null; endAt?: string | null }>({
         page: 1,
         limit: 20,
     })
 
-    const timers = ref([])
-    const tableData = ref([])
+    const timers = ref<[Date, Date] | string[]>([])
+    const tableData = ref<OperationLog[]>([])
     const pageparm = ref({
         page: 1,
         limit: 20,
@@ -183,11 +179,11 @@
         return siteThemeStore.ismobile
     })
 
-    const getIndex = (index) => {
+    const getIndex = (index: number) => {
         return (pageparm.value.page - 1) * pageparm.value.limit + index + 1
     }
 
-    const formatBody = (value) => {
+    const formatBody = (value: string | Record<string, unknown> | undefined) => {
         if (!value) return value;
         
         // 如果是对象直接返回
@@ -224,10 +220,11 @@
         }).catch(() => {})
     }
 
-    const handleEdit = (row, flag) => {
+    const handleEdit = (row: OperationLog | null, flag: 'detail' | 'delete' | 'reset') => {
         if (flag === 'detail') {
-            journalManageDetailFlag.value.journalManageDetailFn(row)
+            if (row) journalManageDetailFlag.value?.journalManageDetailFn(row)
         } else if (flag === 'delete') {
+            if (!row) return
             ElMessageBox.confirm('您确定要删除选中的数据吗？', {
             closeOnClickModal: false
             })
@@ -257,7 +254,7 @@
         }
     }
 
-    const callFather = (parm) => {
+    const callFather = (parm: { page: number; limit: number }) => {
         formInline.value.page = parm.page
         formInline.value.limit = parm.limit
         getData()
@@ -269,7 +266,7 @@
         getData()
     }
 
-    const timeChange = (val) => {
+    const timeChange = (val: [Date, Date] | null) => {
         if (val) {
             formInline.value.beginAt = dateFormats(val[0], 'yyyy-MM-dd hh:mm:ss')
             formInline.value.endAt = dateFormats(val[1], 'yyyy-MM-dd hh:mm:ss')
@@ -282,7 +279,7 @@
     const getData = async () => {
         try {
             loadingPage.value = true
-            const res = await Api.systemOperationlog(formInline.value)
+            const res = await Api.systemOperationlog<PageData<OperationLog>>(formInline.value)
             if (res.code == 2000) {
             tableData.value = res.data.data
             pageparm.value.page = res.data.page

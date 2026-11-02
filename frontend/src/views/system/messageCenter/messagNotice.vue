@@ -1,7 +1,7 @@
 <template>
     <div ref="containerRef" :class="['message-manage-container', { 'ly-is-full': isFull }]">
         <el-card class="tableSelect" ref="tableSelect" shadow="hover">
-            <lySearchBar :model="formInline" @search="search" @reset="handleEdit('','reset')">
+            <lySearchBar :model="formInline" @search="search" @reset="handleEdit(null,'reset')">
                 <template #actions-right>
                     <el-button icon="Plus" @click="addModule" type="primary" v-auth="'Create'">新增</el-button>
                 </template>
@@ -65,9 +65,8 @@
     </div>
 </template>
 
-<script setup name="messagNotice">
+<script setup lang="ts" name="messagNotice">
     import { ref, onMounted, onUnmounted, nextTick } from 'vue'
-    import { useRoute } from 'vue-router'
     import addModuleNotice from "./components/addModuleNotice.vue"
     import Pagination from "@/components/Pagination.vue"
     import Api from '@/api/api'
@@ -75,13 +74,13 @@
     import lySearchBar from '@/components/lySearchBar.vue'
     import { ElMessage, ElMessageBox } from 'element-plus'
     import { fullScreen } from '@/utils/util'
+    import type { PageData } from '@/types/api'
+    import type { MessageNotice } from '@/types/system'
 
-    // 路由
-    const route = useRoute()
+    type WebkitDocument = Document & { webkitIsFullScreen?: boolean }
 
     // 响应式数据
     const isFull = ref(false)
-    const tableHeight = ref(500)
     const loadingPage = ref(false)
     const formInline = ref({
         page: 1,
@@ -93,29 +92,27 @@
         limit: 10,
         total: 0
     })
-    const statusList = ref([
-        {id:1, name:'是'},
-        {id:0, name:'否'}
-    ])
-    const tableData = ref([])
-    const tableSelect = ref(null)
+    const tableData = ref<MessageNotice[]>([])
+    const tableSelect = ref<HTMLElement | null>(null)
     const tableref = ref(null)
-    const addModuleFlag = ref(null)
+    const addModuleFlag = ref<InstanceType<typeof addModuleNotice> | null>(null)
     let isDialogVisible = ref(false)
 
     // 方法定义
     // 表格序列号
-    const getIndex = ($index) => {
+    const getIndex = ($index: number) => {
         return (pageparm.value.page-1)*pageparm.value.limit + $index +1
     }
 
     // 切换全屏：原生 Fullscreen API（fixed+z-index 模拟会被 header 的层叠上下文压住）
-    const containerRef = ref(null)
+    const containerRef = ref<HTMLElement | null>(null)
     const setFull = () => {
-        fullScreen(containerRef.value)
+        if (containerRef.value) {
+            fullScreen(containerRef.value)
+        }
         // API 被拒/不可用（部分 WebView、iframe）时降级为 fixed 模拟
         setTimeout(() => {
-            if (!document.fullscreenElement && !document.webkitIsFullScreen) {
+            if (!document.fullscreenElement && !(document as WebkitDocument).webkitIsFullScreen) {
                 isFull.value = !isFull.value
                 window.dispatchEvent(new Event('resize'))
             }
@@ -123,12 +120,12 @@
     }
     // 全屏状态以浏览器实际状态为准，Esc 退出时自动同步
     const onFullscreenChange = () => {
-        isFull.value = !!(document.fullscreenElement || document.webkitIsFullScreen)
+        isFull.value = !!(document.fullscreenElement || (document as WebkitDocument).webkitIsFullScreen)
         window.dispatchEvent(new Event('resize'))
     }
 
     // 文字超出10字显示省略号
-    const customEllipsis = (value) => {
+    const customEllipsis = (value: string | undefined) => {
         if (!value) return ""
         value = value.replace(/<.*?>/ig,"") // 移除HTML标签
         return value.length > 18 ? value.slice(0, 18) + "..." : value
@@ -138,24 +135,25 @@
     const addModule = () => {
         isDialogVisible.value = true
         nextTick(()=>{
-            addModuleFlag.value.addModuleFn(null, 'add')
+            addModuleFlag.value?.addModuleFn(null, 'add')
         })
     }
 
     // 编辑/删除/重置操作
-    const handleEdit = (row, flag) => {
+    const handleEdit = (row: MessageNotice | null, flag: 'edit' | 'detail' | 'delete' | 'reset') => {
         if (flag === 'edit') {
             isDialogVisible.value = true
             nextTick(()=>{
-                addModuleFlag.value.addModuleFn(row, 'edit')
+                addModuleFlag.value?.addModuleFn(row, 'edit')
             })
         }else if(flag === "detail"){
             isDialogVisible.value = true
             nextTick(()=>{
-                addModuleFlag.value.addModuleFn(row, 'detail')
+                addModuleFlag.value?.addModuleFn(row, 'detail')
             })
         } 
         else if (flag === 'delete') {
+            if (!row) return
             ElMessageBox.confirm('您确定要删除选中的内容？',"提示", {
                 type:"warning",
                 closeOnClickModal: false
@@ -185,7 +183,7 @@
     }
 
     // 分页回调
-    const callFather = (parm) => {
+    const callFather = (parm: { page: number; limit: number }) => {
         formInline.value.page = parm.page
         formInline.value.limit = parm.limit
         getData()
@@ -201,7 +199,7 @@
     // 获取列表数据
     const getData = async () => {
         loadingPage.value = true
-        Api.messagesMessagenotice(formInline.value).then(res => {
+        Api.messagesMessagenotice<PageData<MessageNotice>>(formInline.value).then(res => {
             loadingPage.value = false
             if (res.code == 2000) {
                 tableData.value = res.data.data

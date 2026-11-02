@@ -78,11 +78,11 @@
     </div>
 </template>
 
-<script setup>
+<script setup lang="ts">
     import { ref, computed, watch, onMounted } from 'vue'
     import { useRouter, useRoute } from 'vue-router'
     import { useSiteThemeStore } from '@/store/siteTheme'
-    import { useTabsStore } from '@/store/tabs'
+    import { useTabsStore, type TabItem } from '@/store/tabs'
 
     const router = useRouter()
     const route = useRoute()
@@ -103,20 +103,20 @@
     const contextMenuVisible = ref(false)
     const contextMenuLeft = ref(0)
     const contextMenuTop = ref(0)
-    const contextMenuTab = ref(null)
+    const contextMenuTab = ref<TabItem | null>(null)
 
     // 点击标签
-    const tabClick = tab => {
+    const tabClick = (tab: TabItem) => {
         router.push(tab.path)
     }
 
     // 移除标签
-    const removeTab = tab => {
+    const removeTab = (tab: TabItem) => {
         tabsStore.removeTab(tab.path)
     }
 
     // 打开右键菜单
-    const openContextMenu = (e, tab) => {
+    const openContextMenu = (e: MouseEvent, tab: TabItem) => {
         contextMenuVisible.value = true
         contextMenuLeft.value = e.clientX
         contextMenuTop.value = e.clientY
@@ -151,7 +151,7 @@
     }
 
     // 处理标签下拉菜单命令
-    const handleTabCommand = command => {
+    const handleTabCommand = (command: string) => {
         switch (command) {
             case 'refresh':
                 tabsStore.refreshTab(activeTab.value)
@@ -166,7 +166,7 @@
     }
 
     // 处理移动端标签下拉菜单命令
-    const handleMobileTabCommand = path => {
+    const handleMobileTabCommand = (path: string) => {
         if (path === 'closeOther') {
             tabsStore.closeOtherTabs(activeTab.value)
         } else if (path === 'closeAll') {
@@ -177,8 +177,8 @@
     }
 
     // 点击其他地方关闭右键菜单
-    const handleClickOutside = e => {
-        if (!e.target.closest('.tabs-contextmenu')) {
+    const handleClickOutside = (e: MouseEvent) => {
+        if (!(e.target as HTMLElement | null)?.closest('.tabs-contextmenu')) {
             closeContextMenu()
         }
     }
@@ -191,9 +191,9 @@
     watch(
         () => route.path,
         newPath => {
-            const tab = {
+            const tab: TabItem = {
                 path: newPath,
-                title: route.meta?.title || '未命名',
+                title: (route.meta?.title as string) || '未命名',
                 meta: route.meta,
                 name:route.name
             }

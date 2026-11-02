@@ -44,7 +44,7 @@
 		</el-upload>
 		<span style="display:none!important"><el-input v-model="value"></el-input></span>
 		<el-dialog :bodyPadding="0" title="剪裁" draggable v-model="cropperDialogVisible" width="780px" @closed="cropperClosed" append-to-body destroy-on-close>
-			<lyCropper :src="cropperFile.tempCropperFile" :compress="compress" :aspectRatio="aspectRatio" ref="cropper"></lyCropper>
+			<lyCropper :src="cropperFile?.tempCropperFile || ''" :compress="compress" :aspectRatio="aspectRatio" ref="cropper"></lyCropper>
 			<template #footer>
 				<el-button @click="cropperDialogVisible=false" >取 消</el-button>
 				<el-button type="primary" @click="cropperSave">确 定</el-button>
@@ -53,15 +53,37 @@
 	</div>
 </template>
 
-<script>
-	import { defineAsyncComponent } from 'vue'
-	import { genFileId } from 'element-plus'
+<script lang="ts">
+	import { defineAsyncComponent, defineComponent, type PropType } from 'vue'
+	import { genFileId, type UploadFile, type UploadFiles, type UploadInstance, type UploadRawFile, type UploadRequestOptions } from 'element-plus'
 	const lyCropper = defineAsyncComponent(() => import('@/components/upload/lycropper.vue'))
+	import type LyCropperType from '@/components/upload/lycropper.vue'
 	import Api from "@/api/api";
 	import config from "@/config"
 	import lyDialog from "@/components/dialog/dialog.vue"
+	import type { ApiResponse } from '@/types/api'
 
-	export default {
+	interface UploadFileItem {
+		status?: string
+		url?: string
+		tempFile?: string
+		tempCropperFile?: string
+		percentage?: number
+		uid?: number
+		name?: string
+		type?: string
+		raw?: UploadRawFile
+	}
+
+	interface UploadSuccessResponse {
+		code?: number
+		msg?: string
+		data: {
+			data: string[]
+		}
+	}
+
+	export default defineComponent({
 		emits: ['onSuccess','update:modelValue'],
 		props: {
 			modelValue: { type: String, default: "" },
@@ -71,9 +93,9 @@
 			title: { type: String, default: "" },
 			icon: { type: String, default: "plus" },
 			action: { type: String, default: "" },
-			apiObj: { type: Function, default: Api.apiSysImgUpload },//上传请求API对象
+			apiObj: { type: Function as PropType<(param: UploadRequestOptions) => Promise<ApiResponse<unknown>>>, default: Api.apiSysImgUpload },//上传请求API对象
 			name: { type: String, default: 'file' },
-			data: { type: Object, default: () => {} },
+			data: { type: Object as PropType<Record<string, unknown>>, default: () => ({}) },
 			accept: { type: String, default: "image/gif, image/jpeg, image/png" },
 			maxSize: { type: Number, default: 10 },
 			limit: { type: Number, default: 1 },
@@ -81,7 +103,7 @@
 			showFileList: { type: Boolean, default: false },
 			disabled: { type: Boolean, default: false },
 			round: { type: Boolean, default: false },
-			onSuccess: { type: Function, default: () => { return true } },
+			onSuccess: { type: Function as PropType<(res: UploadSuccessResponse, file: UploadFileItem) => boolean | void>, default: () => { return true } },
 			cropper: { type: Boolean, default: false },
 			compress: {type: Number, default: 1},
 			aspectRatio:  {type: Number, default: NaN}
@@ -93,21 +115,21 @@
 		data() {
 			return {
 				value: "",
-				file: null,
+				file: null as UploadFileItem | null,
 				style: {
 					width: this.width + "px",
 					height: this.height + "px"
 				},
 				cropperDialogVisible: false,
-				cropperFile: null
+				cropperFile: null as UploadFileItem | null
 			}
 		},
 		watch:{
-			modelValue(val){
+			modelValue(val: string){
 				this.value = val
 				this.newFile(val)
 			},
-			value(val){
+			value(val: string){
 				this.$emit('update:modelValue', val)
 			}
 		},
@@ -116,7 +138,7 @@
 			this.newFile(this.modelValue)
 		},
 		methods: {
-			newFile(url){
+			newFile(url: string){
 				if(url){
 					this.file = {
 						status: "success",
@@ -127,39 +149,51 @@
 				}
 			},
 			cropperSave(){
-				this.$refs.cropper.getCropFile(file => {
-
-					file.uid = this.cropperFile.uid
-					this.cropperFile.raw = file
-
-					this.file = this.cropperFile
-					this.file.tempFile = URL.createObjectURL(this.file.raw)
-					this.$refs.uploader.submit()
+				const cropperRef = this.$refs.cropper as InstanceType<typeof LyCropperType> | undefined
+				const uploaderRef = this.$refs.uploader as UploadInstance | undefined
+				if (!cropperRef || !this.cropperFile) return
+				cropperRef.getCropFile((file: File) => {
+					const rawFile = file as UploadRawFile
+					if (this.cropperFile?.uid !== undefined) {
+						rawFile.uid = this.cropperFile.uid
+					}
+					if (this.cropperFile) {
+						this.cropperFile.raw = rawFile
+						this.file = this.cropperFile
+						this.file.tempFile = URL.createObjectURL(rawFile)
+					}
+					uploaderRef?.submit()
 
 				}, this.cropperFile.name, this.cropperFile.type)
 				this.cropperDialogVisible = false
 			},
 			cropperClosed(){
-				URL.revokeObjectURL(this.cropperFile.tempCropperFile)
-				delete this.cropperFile.tempCropperFile
+				if (this.cropperFile?.tempCropperFile) {
+					URL.revokeObjectURL(this.cropperFile.tempCropperFile)
+					delete this.cropperFile.tempCropperFile
+				}
 			},
 			handleRemove(){
 				this.clearFiles()
 			},
 			clearFiles(){
-				URL.revokeObjectURL(this.file.tempFile)
+				if (this.file?.tempFile) {
+					URL.revokeObjectURL(this.file.tempFile)
+				}
 				this.value = ""
 				this.file = null
 				this.$nextTick(()=>{
-					this.$refs.uploader.clearFiles()
+					const uploaderRef = this.$refs.uploader as UploadInstance | undefined
+					uploaderRef?.clearFiles()
 				})
 			},
-			change(file,files){
+			change(file: UploadFile, files: UploadFiles){
 				if(files.length > 1){
 					files.splice(0, 1)
 				}
+				const fileItem = file as unknown as UploadFileItem
 				if(this.cropper && file.status=='ready'){
-					const acceptIncludes = ["image/gif", "image/jpeg", "image/png"].includes(file.raw.type)
+					const acceptIncludes = file.raw ? ["image/gif", "image/jpeg", "image/png"].includes(file.raw.type) : false
 					if(!acceptIncludes){
 						this.$notify.warning({
 							title: '上传文件警告',
@@ -167,17 +201,19 @@
 						})
 						return false
 					}
-					this.cropperFile = file
-					this.cropperFile.tempCropperFile = URL.createObjectURL(file.raw)
+					this.cropperFile = fileItem
+					if (file.raw) {
+						this.cropperFile.tempCropperFile = URL.createObjectURL(file.raw)
+					}
 					this.cropperDialogVisible = true
 					return false
 				}
-				this.file = file
-				if(file.status=='ready'){
-					file.tempFile = URL.createObjectURL(file.raw)
+				this.file = fileItem
+				if(file.status=='ready' && file.raw){
+					fileItem.tempFile = URL.createObjectURL(file.raw)
 				}
 			},
-			before(file){
+			before(file: UploadRawFile){
 				const acceptIncludes = this.accept.replace(/\s/g,"").split(",").includes(file.type)
 				if(!acceptIncludes){
 					this.$notify.warning({
@@ -194,17 +230,21 @@
 					return false
 				}
 			},
-			handleExceed(files){
-				const file = files[0]
+			handleExceed(files: File[]){
+				const file = files[0] as UploadRawFile
 				file.uid = genFileId()
-				this.$refs.uploader.handleStart(file)
+				const uploaderRef = this.$refs.uploader as UploadInstance | undefined
+				uploaderRef?.handleStart(file)
 			},
-			success(res, file){
+			success(res: UploadSuccessResponse, file: UploadFile){
+				const fileItem = file as unknown as UploadFileItem
 				//释放内存删除blob
-				URL.revokeObjectURL(file.tempFile)
-				delete file.tempFile
+				if (fileItem.tempFile) {
+					URL.revokeObjectURL(fileItem.tempFile)
+					delete fileItem.tempFile
+				}
 				if(res){
-			        var os = this.onSuccess(res, file)
+			        var os = this.onSuccess(res, fileItem)
                     if(os!=undefined && os==false){
 						return false
 					}
@@ -213,34 +253,34 @@
                         src = res.data.data[0]
 
                     }else{
-                        src = config.API_BASEURL.split('/api')[0]+res.data.data[0]
+                        src = (config.API_BASEURL || '').split('/api')[0]+res.data.data[0]
                     }
                     file.url = src
 					this.value = file.url
                 }
 				this.$emit('onSuccess',this.value)
 			},
-			error(err){
+			error(err: Error){
 				this.$nextTick(()=>{
 					this.clearFiles()
 				})
 				this.$notify.error({
 					title: '上传文件未成功',
-					message: err
+					message: err.message || String(err)
 				})
 			},
-			async request(param){
+			async request(param: UploadRequestOptions){
 				var vm = this
 				var apiObj = vm.apiObj;
                 let obj= await apiObj(param)
                 if(obj.code == vm.successCode) {
                     param.onSuccess(obj)
                 } else {
-                    param.onError(obj.msg || "未知错误")
+                    param.onError({ name: 'UploadError', message: obj.msg || "未知错误", status: obj.code, method: 'POST', url: '' })
                 }
 			}
 		}
-	}
+	})
 </script>
 
 <style scoped>

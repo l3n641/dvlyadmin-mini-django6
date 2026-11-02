@@ -1,7 +1,7 @@
 <template>
     <div ref="containerRef" :class="['journal-manage-container', { 'ly-is-full': isFull }]">
         <el-card class="tableSelect" ref="tableSelect" shadow="hover">
-            <lySearchBar :model="formInline" @search="search" @reset="handleEdit('','reset')">
+            <lySearchBar :model="formInline" @search="search" @reset="handleEdit(null,'reset')">
                 <template #actions-right>
                     <el-button @click="deleteAlllogs" type="danger" v-auth="'DeleteAll'">
                         全部清空
@@ -81,67 +81,36 @@
     </div>
 </template>
 
-<script setup name="loginLogs">
-    import { ref, onMounted, onUnmounted, computed, nextTick } from 'vue'
-    import { useRoute } from 'vue-router'
+<script setup lang="ts" name="loginLogs">
+    import { ref, onMounted, onUnmounted, nextTick } from 'vue'
     import { ElMessage, ElMessageBox } from 'element-plus'
     import {FullScreen} from '@element-plus/icons-vue'
     import Pagination from '@/components/Pagination.vue'
     import { dateFormats, getTableHeight, fullScreen } from '@/utils/util'
     import lySearchBar from '@/components/lySearchBar.vue'
     import Api from '@/api/api'
-    import { useSiteThemeStore } from "@/store/siteTheme";
+    import type { PageData, PageQuery } from '@/types/api'
+    import type { LoginLog } from '@/types/system'
 
-    const siteThemeStore = useSiteThemeStore()
-
-    const route = useRoute()
+    type WebkitDocument = Document & { webkitIsFullScreen?: boolean }
 
     const isFull = ref(false)
     const tableHeight = ref(500)
     const loadingPage = ref(false)
-    const tableSelect = ref(null)
-    const tableref = ref(null)
+    const tableSelect = ref<HTMLElement | null>(null)
 
-    const formInline = ref({
+    const formInline = ref<PageQuery & { search?: string; beginAt?: string | null; endAt?: string | null }>({
         page: 1,
         limit: 20,
     })
 
-    const timers = ref([])
-    const tableData = ref([])
+    const timers = ref<[Date, Date] | string[]>([])
+    const tableData = ref<LoginLog[]>([])
     const pageparm = ref({
         page: 1,
         limit: 20,
         total: 0
     })
-
-    let ismobile = computed(() => {
-        return siteThemeStore.ismobile
-    })
-
-    const getIndex = (index) => {
-        return (pageparm.value.page - 1) * pageparm.value.limit + index + 1
-    }
-
-    const formatBody = (value) => {
-        if (!value) return value;
-        
-        // 如果是对象直接返回
-        if (typeof value === 'object') return value;
-        
-        try {
-            // 尝试直接解析
-            return JSON.parse(value);
-        } catch (err) {
-            try {
-                // 尝试替换单引号为双引号
-                const fixedStr = value.replace(/'/g, '"');
-                return JSON.parse(fixedStr);
-            } catch (e) {
-                return value
-            }
-        }
-    }
 
     const deleteAlllogs = () => {
         ElMessageBox.confirm('是否确认清空全部日志数据', '警告', {
@@ -160,8 +129,9 @@
         }).catch(() => {})
     }
 
-    const handleEdit = (row, flag) => {
+    const handleEdit = (row: LoginLog | null, flag: 'delete' | 'reset') => {
         if (flag === 'delete') {
+            if (!row) return
             ElMessageBox.confirm('您确定要删除选中的数据吗？', {
             closeOnClickModal: false
             })
@@ -191,7 +161,7 @@
         }
     }
 
-    const callFather = (parm) => {
+    const callFather = (parm: { page: number; limit: number }) => {
         formInline.value.page = parm.page
         formInline.value.limit = parm.limit
         getData()
@@ -203,7 +173,7 @@
         getData()
     }
 
-    const timeChange = (val) => {
+    const timeChange = (val: [Date, Date] | null) => {
         if (val) {
             formInline.value.beginAt = dateFormats(val[0], 'yyyy-MM-dd hh:mm:ss')
             formInline.value.endAt = dateFormats(val[1], 'yyyy-MM-dd hh:mm:ss')
@@ -216,7 +186,7 @@
     const getData = async () => {
         try {
             loadingPage.value = true
-            const res = await Api.systemLoginlog(formInline.value)
+            const res = await Api.systemLoginlog<PageData<LoginLog>>(formInline.value)
             if (res.code == 2000) {
             tableData.value = res.data.data
             pageparm.value.page = res.data.page
@@ -229,12 +199,14 @@
     }
 
     // 切换全屏：原生 Fullscreen API（fixed+z-index 模拟会被 header 的层叠上下文压住）
-    const containerRef = ref(null)
+    const containerRef = ref<HTMLElement | null>(null)
     const setFull = () => {
-        fullScreen(containerRef.value)
+        if (containerRef.value) {
+            fullScreen(containerRef.value)
+        }
         // API 被拒/不可用（部分 WebView、iframe）时降级为 fixed 模拟
         setTimeout(() => {
-            if (!document.fullscreenElement && !document.webkitIsFullScreen) {
+            if (!document.fullscreenElement && !(document as WebkitDocument).webkitIsFullScreen) {
                 isFull.value = !isFull.value
                 listenResize()
             }
@@ -242,7 +214,7 @@
     }
     // 全屏状态以浏览器实际状态为准，Esc 退出时自动同步
     const onFullscreenChange = () => {
-        isFull.value = !!(document.fullscreenElement || document.webkitIsFullScreen)
+        isFull.value = !!(document.fullscreenElement || (document as WebkitDocument).webkitIsFullScreen)
         listenResize()
     }
 

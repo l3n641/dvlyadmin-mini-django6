@@ -27,54 +27,56 @@
     </el-card>
 </template>
 
-<script setup name="systemConfig">
-    import {ref, onMounted, onBeforeUnmount} from 'vue'
+<script setup lang="ts" name="systemConfig">
+    import { ref, onMounted, onBeforeUnmount, type ComponentPublicInstance } from 'vue'
     import AddModuleGroup from "./components/addModuleGroup.vue";
     import Api from '@/api/api'
     import AddModuleContent from "./components/addModuleContent.vue";
     import FormItem from "./components/formItem.vue";
     import apiWhiteList from './components/apiWhiteList.vue';
     import {useUserState} from "@/store/userState";
+    import type { PageData } from '@/types/api'
+    import type { SysConfigItem } from '@/types/system'
 
 	const userState = useUserState()
 
     let activeTab = ref("base")
-    let editableTabs = ref([])
+    let editableTabs = ref<SysConfigItem[]>([])
 
-    let addContentFlag = ref(null);
+    let addContentFlag = ref<InstanceType<typeof AddModuleContent> | null>(null);
 
-    let addGroupFlag = ref(null);
+    let addGroupFlag = ref<InstanceType<typeof AddModuleGroup> | null>(null);
 
-    function handleClick(flag) {
+    function handleClick(flag: 'addgroup' | 'addcontent') {
         if(flag == 'addgroup'){
-            addGroupFlag.value.addModuleFn('',"新增分组")
+            addGroupFlag.value?.addModuleFn(null,"新增分组")
         }else if(flag == 'addcontent'){
-            addContentFlag.value.addModuleFn('',"新增配置项")
+            addContentFlag.value?.addModuleFn(null,"新增配置项")
         }
     }
 
     function getGroups() {
-        Api.platformsettingsSysconfig({limit:999,parent__isnull:true}).then(res=>{
+        Api.platformsettingsSysconfig<PageData<SysConfigItem>>({limit:999,parent__isnull:true}).then(res=>{
             if(res.code == 2000){
                 editableTabs.value = res.data.data
             }
         })
     }
-    const formItemRefs = ref([]); // 存储所有 ref
+    const formItemRefs = ref<Record<string, InstanceType<typeof FormItem>>>({}); // 存储所有 ref
     // 动态设置 ref
-    const setItemRef = (el, item) => {
+    const setItemRef = (el: Element | ComponentPublicInstance | null, item: SysConfigItem) => {
         if (el) {
-            formItemRefs.value[item.key] = el;
+            formItemRefs.value[item.key] = el as InstanceType<typeof FormItem>;
         }
     }
 
     // 获取指定 ref
-    const getRefByKey = (key) => {
+    const getRefByKey = (key: string) => {
         return formItemRefs.value[key];
     }
 
-    function getContentRefresh(item){
-        if(item.key == activeTab.value){
+    function getContentRefresh(item?: SysConfigItem){
+        if(item && item.key == activeTab.value){
             const targetRef = getRefByKey(item.key);
             if (targetRef) {
                 targetRef.fetchData(); // 调用子组件方法

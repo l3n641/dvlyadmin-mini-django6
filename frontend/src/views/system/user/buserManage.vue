@@ -17,7 +17,7 @@
             </el-card>
             <div class="lycontainer-right">
                 <el-card class="tableSelect" ref="tableSelect" shadow="hover" v-if="crudOptions.searchBar.showSearchBar">
-                    <lySearchBar :model="formInline" @search="search" @reset="handleEdit('','reset')">
+                    <lySearchBar :model="formInline" @search="search" @reset="handleEdit(null,'reset')">
                         <!-- 自定义默认搜索项 -->
                         <template #default>
                             <el-form-item label="账号">
@@ -83,50 +83,54 @@
     </div>
 </template>
 
-<script setup name="buserManage">
+<script setup lang="ts" name="buserManage">
     import { ref, onMounted, onUnmounted, nextTick, computed } from 'vue'
     import { ElMessage, ElMessageBox } from 'element-plus'
+    import type { TreeInstance } from 'element-plus'
     import saveDialog from "./components/moduleSave.vue"
     import passDialog from "./components/modulePass.vue"
     import lySearchBar from '@/components/lySearchBar.vue'
-    import { createCrudConfig } from './crud.js'
+    import { createCrudConfig } from './crud'
     import { useUserState } from '@/store/userState' 
     import { useRoute } from 'vue-router'
-    import Api from '@/api/api.js'
+    import Api from '@/api/api'
     import XEUtils from 'xe-utils'
     import defaultAvatar from '@/assets/lybbn/imgs/avatar.jpg'
-    import {isEmpty} from "@/utils/util.js"
+    import {isEmpty} from "@/utils/util"
+    import type { PageData } from '@/types/api'
+    import type { SysDept, SysUser } from '@/types/system'
+    import type LyTable from '@/components/lyTable/index.vue'
 
     const route = useRoute()
     const userState = useUserState()
 
     let crudOptions = ref(createCrudConfig().crudOptions)
     
-    const hasBtnPermission = (btnCode) => {
-        return userState.hasButtonPermission(route.name, btnCode)
+    const hasBtnPermission = (btnCode: string) => {
+        return userState.hasButtonPermission(route.name as string, btnCode)
     }
 
     // 状态管理
     const isFull = ref(false)
     const isDialogVisible = ref(false)
-    const formInline = ref({})
+    const formInline = ref<{ username?: string; name?: string; is_active?: number | '' }>({})
     const tableSelect = ref(null)
-    const tableref = ref(null)
-    const saveDialogRef = ref(null)
-    let selection = ref([])
+    const tableref = ref<InstanceType<typeof LyTable> | null>(null)
+    const saveDialogRef = ref<InstanceType<typeof saveDialog> | null>(null)
+    let selection = ref<SysUser[]>([])
     let isDialogPassVisible = ref(false)
-    let passDialogRef = ref(null)
+    let passDialogRef = ref<InstanceType<typeof passDialog> | null>(null)
 
     let showDeptloading = ref(false)
     let groupFilterText = ref("")
-    let deptOptions = ref([])
+    let deptOptions = ref<SysDept[]>([])
 
     let statusList = [
         {id:1,name:'正常'},
         {id:0,name:'禁用'}
     ]
 
-    function selectionChange(selections){
+    function selectionChange(selections: SysUser[]){
         selection.value = selections;
     }
 
@@ -154,14 +158,14 @@
     const handleAddClick = () => {
         isDialogVisible.value = true
         nextTick(() => {
-            saveDialogRef.value.handleOpen(null, "add")
+            saveDialogRef.value?.handleOpen(null, "add")
         })
     }
 
-    const handleResetPassClick = (item) => {
+    const handleResetPassClick = (item: SysUser | null) => {
         isDialogPassVisible.value = true
         nextTick(() => {
-            passDialogRef.value.handleOpen(item)
+            passDialogRef.value?.handleOpen(item)
         })
     }
 
@@ -186,15 +190,16 @@
         })
     }
 
-    const handleEdit = (row, flag) => {
+    const handleEdit = (row: SysUser | null, flag: 'edit' | 'delete' | 'resetpass' | 'reset') => {
         switch (flag) {
             case 'edit':
                 isDialogVisible.value = true
                 nextTick(() => {
-                    saveDialogRef.value.handleOpen(row, "edit")
+                    saveDialogRef.value?.handleOpen(row, "edit")
                 })
                 break
             case 'delete':
+                if (!row) break
                 ElMessageBox.confirm('您确定要删除选中的数据吗？', "警告", {
                     closeOnClickModal: false,
                     type: "warning",
@@ -219,7 +224,7 @@
         }
     }
 
-    const changeStatus = (row) => {
+    const changeStatus = (row: SysUser) => {
         let originalStatus = row.is_active
         row.is_active = !row.is_active
         
@@ -240,41 +245,41 @@
     }
 
     const search = () => {
-        tableref.value.reload(formInline.value)
+        tableref.value?.reload(formInline.value)
     }
 
     const getData = () => {
-        tableref.value.getData()
+        tableref.value?.getData()
     }
 
     const fetchDeptData = async () => {
         try {
             showDeptloading.value = true
-            const res = await Api.apiSystemDept({ page: 1, limit: 9999 })
+            const res = await Api.apiSystemDept<PageData<SysDept>>({ page: 1, limit: 9999 })
             // 处理部门数据为树形结构
-            deptOptions.value = XEUtils.toArrayTree(res.data.data,{ parentKey: 'parent', strict: false })
+            deptOptions.value = XEUtils.toArrayTree(res.data.data,{ parentKey: 'parent', strict: false }) as SysDept[]
         } catch (error) {
             ElMessage.error('获取部门数据失败')
         }
         showDeptloading.value = false
     }
 
-    let groupRef = ref(null)
+    let groupRef = ref<TreeInstance | null>(null)
     function handelFilterDept(){
-        groupRef.value.filter(groupFilterText.value)
+        groupRef.value?.filter(groupFilterText.value)
     }   
     //树过滤
-    const groupFilterNode = (value, data) => {
+    const groupFilterNode = (value: string, data: Record<string, unknown>) => {
         if (!value) return true
-        return data.name.toLowerCase().includes(value.toLowerCase())
+        return String(data.name || '').toLowerCase().includes(value.toLowerCase())
     }
 
     //树点击事件
-    function groupClick(data){
+    function groupClick(data: SysDept){
         var params = {
             dept_id: data.id
         }
-        tableref.value.reload(params)
+        tableref.value?.reload(params)
     }
 
     onMounted(() => {

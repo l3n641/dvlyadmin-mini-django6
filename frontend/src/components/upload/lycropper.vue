@@ -67,7 +67,7 @@
 	</div>
 </template>
 
-<script setup>
+<script setup lang="ts">
 	import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 	import Cropper from 'cropperjs'
 	import 'cropperjs/dist/cropper.css'
@@ -76,7 +76,7 @@
 	src: {
 		type: String, 
 		required: true,
-		validator: value => {
+		validator: (value: string) => {
 			// 接受 blob URL 和常规图片 URL
 			return value.startsWith('blob:') || /\.(jpe?g|png|gif|bmp|webp)$/i.test(value)
 		}
@@ -84,7 +84,7 @@
 	compress: {
 		type: Number, 
 		default: 0.8,
-		validator: value => value > 0 && value <= 1
+		validator: (value: number) => value > 0 && value <= 1
 	},
 	aspectRatio: {
 		type: Number,
@@ -110,9 +110,9 @@
 
 	const emit = defineEmits(['confirm', 'cancel'])
 
-	const imgRef = ref(null)
-	const previewRef = ref(null)
-	const crop = ref(null)
+	const imgRef = ref<HTMLImageElement | null>(null)
+	const previewRef = ref<HTMLElement | null>(null)
+	const crop = ref<Cropper | null>(null)
 	const cropWidth = ref(0)
 	const cropHeight = ref(0)
 	const currentRatio = ref(props.aspectRatio)
@@ -125,7 +125,21 @@
 	{ label: '自由', value: NaN }
 	]
 
-	const cropperOptions = computed(() => ({
+	const setCropSize = (e: Cropper.CropEvent) => {
+		const { width, height } = e.detail
+		cropWidth.value = Math.round(width)
+		cropHeight.value = Math.round(height)
+	}
+
+	const initCropSize = () => {
+		if (crop.value) {
+			const canvasData = crop.value.getCanvasData()
+			cropWidth.value = Math.round(canvasData.width)
+			cropHeight.value = Math.round(canvasData.height)
+		}
+	}
+
+	const cropperOptions = computed<Cropper.Options<HTMLImageElement>>(() => ({
 		viewMode: 2,
 		dragMode: 'move',
 		responsive: true,
@@ -137,7 +151,7 @@
 		zoomable: true,
 		rotatable: true,
 		aspectRatio: props.aspectRatio,
-		preview: previewRef.value,
+		preview: previewRef.value ?? undefined,
 		crop: setCropSize,
 		ready: initCropSize
 	}))
@@ -152,20 +166,6 @@
 		}
 	}
 
-	const initCropSize = () => {
-		if (crop.value) {
-			const canvasData = crop.value.getCanvasData()
-			cropWidth.value = Math.round(canvasData.width)
-			cropHeight.value = Math.round(canvasData.height)
-		}
-	}
-
-	const setCropSize = (e) => {
-		const { width, height } = e.detail
-		cropWidth.value = Math.round(width)
-		cropHeight.value = Math.round(height)
-	}
-
 	const handleDimensionChange = () => {
 		if (crop.value) {
 			crop.value.setData({
@@ -175,20 +175,20 @@
 		}
 	}
 
-	const setAspectRatio = (ratio) => {
+	const setAspectRatio = (ratio: number) => {
 		currentRatio.value = ratio
 		if (crop.value) {
 			crop.value.setAspectRatio(ratio)
 		}
 	}
 
-	const getCropData = (cb, type = 'image/jpeg') => {
+	const getCropData = (cb: (dataUrl: string) => void, type = 'image/jpeg') => {
 		if (crop.value) {
 			cb(crop.value.getCroppedCanvas().toDataURL(type, props.compress))
 		}
 	}
 
-	const getCropBlob = (cb, type = 'image/jpeg') => {
+	const getCropBlob = (cb: (blob: Blob | null) => void, type = 'image/jpeg') => {
 		if (crop.value) {
 			crop.value.getCroppedCanvas().toBlob(
 			blob => cb(blob), 
@@ -198,9 +198,11 @@
 		}
 	}
 
-	const getCropFile = (cb, fileName = 'cropped-image.jpg', type = 'image/jpeg') => {
+	const getCropFile = (cb: (file: File) => void, fileName = 'cropped-image.jpg', type = 'image/jpeg') => {
 		getCropBlob(blob => {
-			cb(new File([blob], fileName, { type }))
+			if (blob) {
+				cb(new File([blob], fileName, { type }))
+			}
 		}, type)
 	}
 

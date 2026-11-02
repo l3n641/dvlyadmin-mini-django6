@@ -70,28 +70,21 @@
     </ly-dialog>
 </template>
 
-<script setup>
+<script setup lang="ts">
     import { ref } from 'vue'
     import LyDialog from "@/components/dialog/dialog.vue"
+    import type { OperationLog } from '@/types/system'
 
     const dialogVisible = ref(false)
     const loadingTitle = ref("日志详情")
-    const journalDetail = ref(null)
-
-    const parseJson = (str) => {
-        try {
-            return JSON.parse(str)
-        } catch {
-            return str
-        }
-    }
+    const journalDetail = ref<OperationLog | null>(null)
 
     const handleClose = () => {
         dialogVisible.value = false
         journalDetail.value = null
     }
 
-    const journalManageDetailFn = (item) => {
+    const journalManageDetailFn = (item: OperationLog) => {
         journalDetail.value = item
         dialogVisible.value = true
     }

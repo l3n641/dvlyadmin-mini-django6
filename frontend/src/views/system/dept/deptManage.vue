@@ -1,7 +1,7 @@
 <template>
     <div :class="{'ly-is-full':isFull}" class="lycontainer">
         <el-card class="tableSelect" ref="tableSelect" shadow="hover" v-if="crudOptions.searchBar.showSearchBar">
-            <lySearchBar :model="formInline" @search="search" @reset="handleEdit('','reset')">
+            <lySearchBar :model="formInline" @search="search" @reset="handleEdit(null,'reset')">
                 <!-- 自定义默认搜索项 -->
                 <template #default>
                     <el-form-item label="部门名称">
@@ -41,12 +41,14 @@
     </div>
 </template>
 
-<script setup name="deptManage">
+<script setup lang="ts" name="deptManage">
     import { ref, onMounted, onUnmounted, nextTick,computed } from 'vue'
     import { ElMessage, ElMessageBox } from 'element-plus'
     import saveDialog from "./components/moduleSave.vue"
     import lySearchBar from '@/components/lySearchBar.vue'
-    import { createCrudConfig } from './crud.js'
+    import { createCrudConfig } from './crud'
+    import type { SysDept } from '@/types/system'
+    import type LyTable from '@/components/lyTable/index.vue'
     import { useUserState } from '@/store/userState' 
     import { useRoute } from 'vue-router'
 
@@ -55,20 +57,20 @@
 
     let crudOptions = ref(createCrudConfig().crudOptions)
     
-    const hasBtnPermission = (btnCode) => {
-        return userState.hasButtonPermission(route.name, btnCode)
+    const hasBtnPermission = (btnCode: string) => {
+        return userState.hasButtonPermission(route.name as string, btnCode)
     }
 
     // 状态管理
     const isFull = ref(false)
     const isDialogVisible = ref(false)
-    const formInline = ref({})
+    const formInline = ref<{ name?: string }>({})
     const tableSelect = ref(null)
-    const tableref = ref(null)
-    const saveDialogRef = ref(null)
-    let selection = ref([])
+    const tableref = ref<InstanceType<typeof LyTable> | null>(null)
+    const saveDialogRef = ref<InstanceType<typeof saveDialog> | null>(null)
+    let selection = ref<SysDept[]>([])
 
-    function selectionChange(selections){
+    function selectionChange(selections: SysDept[]){
         selection.value = selections;
     }
 
@@ -96,7 +98,7 @@
     const handleAddClick = () => {
         isDialogVisible.value = true
         nextTick(() => {
-            saveDialogRef.value.handleOpen(null, "add")
+            saveDialogRef.value?.handleOpen(null, "add")
         })
     }
 
@@ -120,15 +122,16 @@
         })
     }
 
-    const handleEdit = (row, flag) => {
+    const handleEdit = (row: SysDept | null, flag: 'edit' | 'delete' | 'reset') => {
         switch (flag) {
             case 'edit':
                 isDialogVisible.value = true
                 nextTick(() => {
-                    saveDialogRef.value.handleOpen(row, "edit")
+                    saveDialogRef.value?.handleOpen(row, "edit")
                 })
                 break
             case 'delete':
+                if (!row) break
                 ElMessageBox.confirm('您确定要删除选中的数据吗？', "警告", {
                     closeOnClickModal: false,
                     type: "warning",
@@ -150,7 +153,7 @@
         }
     }
 
-    const changeStatus = (row) => {
+    const changeStatus = (row: SysDept) => {
         let originalStatus = row.status
         row.status = !row.status
         
@@ -171,11 +174,11 @@
     }
 
     const search = () => {
-        tableref.value.reload(formInline.value)
+        tableref.value?.reload(formInline.value)
     }
 
     const getData = () => {
-        tableref.value.getData()
+        tableref.value?.getData()
     }
 
     onMounted(() => {

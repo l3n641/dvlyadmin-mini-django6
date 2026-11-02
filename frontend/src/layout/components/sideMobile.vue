@@ -9,7 +9,7 @@
 			</el-header>
 			<el-main>
 				<el-scrollbar class="lylybbnmobilenavside">
-					<el-menu :default-active="route.meta.active || route.fullPath" @select="select" router :background-color="siteThemeStore.siteTheme == 'dark'?'#141414':'#272E39'" text-color="#fff" active-text-color="var(--el-color-primary)">
+					<el-menu :default-active="((route.meta.active || route.fullPath) as string)" @select="select" router :background-color="siteThemeStore.siteTheme == 'dark'?'#141414':'#272E39'" text-color="#fff" active-text-color="var(--el-color-primary)">
 						<NavMenu :navMenus="menu"></NavMenu>
 					</el-menu>
 				</el-scrollbar>
@@ -19,12 +19,13 @@
 
 </template>
 
-<script setup>
+<script setup lang="ts">
 
 	import {ref, onMounted,nextTick} from 'vue'
 	import NavMenu from './NavMenu.vue';
 	import {useRoutesList} from "@/store/routesList";
-	import { useRouter,useRoute } from 'vue-router'
+	import { useRouter,useRoute, type RouteRecordRaw } from 'vue-router'
+	import { ElDrawer } from 'element-plus'
 	import {useSiteThemeStore} from "@/store/siteTheme";
 	import config from '@/config'
 	import {useUserState} from "@/store/userState";
@@ -38,19 +39,19 @@
 	const storesRoutesList = useRoutesList()
 
 	let nav = ref(false)
-	let menu = ref([])
-	let mobileDraggableButton = ref(null)
+	let menu = ref<RouteRecordRaw[]>([])
+	let mobileDraggableButton = ref<HTMLElement | null>(null)
 
 	//转换外部链接的路由
-	function filterUrl(map){
-		var newMap = []
+	function filterUrl(map: RouteRecordRaw[]): RouteRecordRaw[]{
+		var newMap: RouteRecordRaw[] = []
 		map && map.forEach(item => {
 			item.meta = item.meta?item.meta:{};
 			if(item.meta.hidden || item.meta.type=="button"){
 				return false
 			}
 			if(item.meta.type=='iframe'){
-				item.path = `/i/${item.name}`;
+				item.path = `/i/${String(item.name)}`;
 			}
 			if(item.children&&item.children.length > 0){
 				item.children = filterUrl(item.children);
@@ -60,8 +61,8 @@
 		return newMap;
 	}
 
-	function showMobileNav(e){
-		var isdrag = e.currentTarget.getAttribute('drag-flag')
+	function showMobileNav(e: MouseEvent){
+		var isdrag = (e.currentTarget as HTMLElement | null)?.getAttribute('drag-flag')
 		if (isdrag == 'true') {
 			return false;
 		}else{
@@ -69,9 +70,9 @@
 		}
 
 	}
-	let mobileNavMenuBox = ref(null)
+	let mobileNavMenuBox = ref<InstanceType<typeof ElDrawer> | null>(null)
 	function select(){
-		mobileNavMenuBox.value.handleClose()
+		mobileNavMenuBox.value?.handleClose()
 	}
 
 	onMounted(()=>{

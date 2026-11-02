@@ -79,8 +79,8 @@
                                     class="notification-card" :class="{'unread': !item.is_read}">
                             <div class="notification-content">
                                 <div class="notification-icon">
-                                    <el-icon :size="24" :color="notificationTypes[item.notification.tag_type].color">
-                                        <component :is="notificationTypes[item.notification.tag_type].icon" />
+                                    <el-icon :size="24" :color="notificationTypes[item.notification.tag_type ?? 0]?.color">
+                                        <component :is="notificationTypes[item.notification.tag_type ?? 0]?.icon" />
                                     </el-icon>
                                 </div>
                                 <div class="notification-main">
@@ -88,8 +88,8 @@
                                     <p v-html="item.notification.content"></p>
                                     <div class="notification-meta">
                                         <span>{{ item.notification.create_datetime }}</span>
-                                        <el-tag size="small" :type="notificationTypes[item.notification.tag_type].tagType">
-                                            {{ notificationTypes[item.notification.tag_type].name }}
+                                        <el-tag size="small" :type="notificationTypes[item.notification.tag_type ?? 0]?.tagType">
+                                            {{ notificationTypes[item.notification.tag_type ?? 0]?.name }}
                                         </el-tag>
                                     </div>
                                 </div>
@@ -336,7 +336,7 @@
     </div>
 </template>
 
-<script setup name="PersonalCenter">
+<script setup lang="ts" name="PersonalCenter">
     import { ref, reactive, computed, onMounted } from 'vue'
     import { 
     Edit, Lock, Camera, User, Iphone, Message, OfficeBuilding, 
@@ -344,14 +344,33 @@
     } from '@element-plus/icons-vue'
     import { useWindowSize } from '@vueuse/core'
     import { ElMessage } from 'element-plus'
+    import type { FormInstance, FormRules } from 'element-plus'
     import {useUserState} from "@/store/userState";
     import defaultAvatar from '@/assets/lybbn/imgs/avatar.jpg'
-    import Api from '@/api/api.js'
+    import Api from '@/api/api'
     import lyPasswordStrength from "@/components/password/lyPasswordStrength.vue";
     import pictureSingleUpload from '@/components/upload/single-picture.vue'
     import Pagination from '@/components/Pagination.vue'
+    import type { Id, PageData } from '@/types/api'
+    import type { LoginLog, OperationLog, UserMessage } from '@/types/system'
 
     import { useRouter } from 'vue-router'
+
+    interface PersonalUserInfo {
+        id: Id
+        nickname?: string
+        name?: string
+        gender?: number
+        mobile?: string
+        email?: string
+        department?: string
+        dept_name?: string
+        role?: string
+        avatar?: string
+        create_datetime?: string
+        last_login?: string
+        role_info: { id?: Id; name: string }[]
+    }
 
     const router = useRouter()
 
@@ -361,7 +380,7 @@
     const isMobile = computed(() => width.value < 768)
     let loadingPage = ref(false)
     // 用户信息
-    const userInfo = ref({
+    const userInfo = ref<PersonalUserInfo>({
         id: '',
         nickname: '',
         name: '',
@@ -389,27 +408,20 @@
     })
 
     const rolenames = computed(() => {
-        return userInfo.value.role_info.map(user => user.name).join(',')
+        return (userInfo.value.role_info || []).map(user => user.name).join(',')
     })
-
-    // 部门选项
-    const departments = ref([])
 
     // 标签页控制
     const activeTab = ref('basic')
 
     // 消息通知数据
-    const notifications = ref([
-        // { id: 1, notification:{title: '系统升级通知', content: '系统将于2023-06-25 00:00至06:00进行升级维护', tag_type: 0, create_datetime: '2023-06-20 09:15'}, is_read: false },
-        // { id: 2, notification:{title: '新的任务分配', content: '您有一个新的任务需要处理：首页改版设计', tag_type: 1, create_datetime: '2023-06-19 14:30'}, is_read: false },
-        // { id: 3, notification:{title: '审批通过', content: '您的请假申请已通过审批', tag_type: 2, create_datetime: '2023-06-18 16:45'}, is_read: true },
-        // { id: 4, notification:{title: '安全提醒', content: '检测到您的账号在异地登录，如非本人操作请及时修改密码', tag_type: 3, create_datetime: '2023-06-17 22:10'}, is_read: true },
-        // { id: 5, notification:{title: '版本更新', content: '新版本v2.5.0已发布，包含多项功能优化和问题修复', tag_type: 0, create_datetime: '2023-06-16 10:20'}, is_read: true },
-        // { id: 6, notification:{title: '会议提醒', content: '您有一个会议安排在明天上午10:00，主题：项目进度汇报', tag_type: 4, create_datetime: '2023-06-15 17:30'}, is_read: true },
-    ])
+    const notifications = ref<UserMessage[]>([])
+
+    // 默认系统头像列表（原模板引用但未定义）
+    const defaultAvatars: string[] = []
 
     // 消息类型配置
-    const notificationTypes = {
+    const notificationTypes: Record<number, { name: string; icon: string; color: string; tagType: 'success' | 'warning' | 'info' | 'primary' | 'danger' }> = {
         0: { name: '系统', icon: 'Setting', color: '#409EFF', tagType: 'info' },
         1: { name: '任务', icon: 'List', color: '#67C23A', tagType: 'success' },
         2: { name: '审批', icon: 'DocumentChecked', color: '#E6A23C', tagType: 'warning' },
@@ -420,18 +432,16 @@
 
     // 编辑资料对话框
     const editDialogVisible = ref(false)
-    const editFormRef = ref(null)
+    const editFormRef = ref<FormInstance | null>(null)
     const editForm = reactive({
         nickname: '',
         name: '',
-        gender: '',
+        gender: 0,
         mobile: '',
         email: '',
     })
 
-    const phonePrefix = ref('+86')
-
-    const editRules = {
+    const editRules: FormRules = {
         nickname: [
             { required: true, message: '请输入昵称', trigger: 'blur' },
             { min: 2, max: 12, message: '长度在 2 到 12 个字符', trigger: 'blur' }
@@ -458,7 +468,7 @@
 
     // 修改密码对话框
     const passwordDialogVisible = ref(false)
-    const passwordFormRef = ref(null)
+    const passwordFormRef = ref<FormInstance | null>(null)
     const passwordForm = reactive({
         currentPassword: '',
         newPassword: '',
@@ -468,7 +478,7 @@
     // 密码校验 长度不能小于6位且不能大于20位字符,必须包含大写字母、小写字母、数字和特殊符号
 	var pwdRegex =/^(?=.*[0-9])(?=.*[a-zA-Z]).{6,20}$/;
     // 密码校验
-    const validatePassword = (rule, value, callback) => {
+    const validatePassword = (_rule: unknown, value: string, callback: (err?: Error) => void) => {
         if (value === passwordForm.currentPassword) {
             callback(new Error('新密码不能与当前密码相同'))
         }else if(!pwdRegex.test(passwordForm.newPassword)){
@@ -478,7 +488,7 @@
         }
     }
 
-    const validateConfirmPassword = (rule, value, callback) => {
+    const validateConfirmPassword = (_rule: unknown, value: string, callback: (err?: Error) => void) => {
         if (value !== passwordForm.newPassword) {
             callback(new Error('两次输入的密码不一致'))
         } else {
@@ -486,7 +496,7 @@
         }
     }
 
-    const passwordRules = {
+    const passwordRules: FormRules = {
         currentPassword: [
             { required: true, message: '请输入当前密码', trigger: 'blur' },
             { min: 2, max: 20, message: '长度在 2 到 20 个字符', trigger: 'blur' }
@@ -502,7 +512,7 @@
         ]
     }
 
-    const formatBody = (value) => {
+    const formatBody = (value: string | Record<string, unknown> | undefined) => {
         if (!value) return value;
         
         // 如果是对象直接返回
@@ -524,16 +534,7 @@
 
     // 更换头像对话框
     const avatarDialogVisible = ref(false)
-    const avatarUploadInput = ref(null)
     const avatarPreviewUrl = ref('')
-    const defaultAvatars = ref([
-        'https://cube.elemecdn.com/0/88/03b0d39583f48206768a7534e55bcpng.png',
-        'https://fuss10.elemecdn.com/3/28/bbf893f792f03a54408b3b7a7ebf0jpeg.jpeg',
-        'https://fuss10.elemecdn.com/d/e6/c4d93a3805b3ce3f323f7974e6f78jpeg.jpeg',
-        'https://fuss10.elemecdn.com/0/6f/e35ff375812e6b0020b6b4e8f9583jpeg.jpeg',
-        'https://fuss10.elemecdn.com/e/5d/4a731a90594a4af544c0c25941171jpeg.jpeg',
-        'https://fuss10.elemecdn.com/a/3f/3302e58f9a181d2509f3dc0fa68b0jpeg.jpeg'
-    ])
 
     // 方法
     const showEditDialog = () => {
@@ -550,7 +551,7 @@
     const saveProfile = async () => {
         try {
             // 首先验证表单
-            const valid = await editFormRef.value.validate()
+            const valid = await editFormRef.value?.validate()
             if (valid) {
                 // 发送API请求
                 loadingSave.value = true
@@ -561,7 +562,7 @@
                     ElMessage.success('修改成功')
                     loadingPage.value = true
                     await userState.getSystemUserInfo()
-                    userInfo.value = {...userState.userInfo} // 创建新对象触发响应式更新
+                    userInfo.value = {...(userState.userInfo as unknown as PersonalUserInfo)} // 创建新对象触发响应式更新
                     loadingPage.value = false
                 } else {
                     ElMessage.warning(res.msg)
@@ -569,7 +570,7 @@
             }
         } catch (error) {
             // 处理验证错误或API请求错误
-            ElMessage.error('保存失败:', error)
+            ElMessage.error('保存失败: ' + String(error))
         }
     }
 
@@ -579,7 +580,7 @@
     }
 
     const changePassword = () => {
-        passwordFormRef.value.validate(valid => {
+        passwordFormRef.value?.validate((valid: boolean) => {
             if (valid) {
                 loadingSave.value = true
                 Api.systemUserChangePassword(passwordForm).then(res=>{
@@ -596,7 +597,7 @@
     }
 
     const showAvatarDialog = () => {
-        avatarPreviewUrl.value = userInfo.value.avatar
+        avatarPreviewUrl.value = userInfo.value.avatar || ''
         avatarDialogVisible.value = true
     }
 
@@ -627,17 +628,6 @@
         getMsgData(true)
     }
 
-    function getSystemUserInfo(){
-        loadingPage.value = true
-        Api.systemUserUserInfo().then(res => {
-            loadingPage.value = false
-            if (res.code == 2000) {
-                userInfo.value = res.data
-            }
-        })
-    }
-
-    let loadingData = ref(false)
     let formInline = ref({
         page:1,
         limit:10
@@ -647,12 +637,12 @@
         limit: 10,
         total: 0
     })
-    let tableData = ref([])
+    let tableData = ref<(OperationLog | LoginLog)[]>([])
     let loadingBPage = ref(false)
     const getLogsData = async () => {
         try {
             loadingBPage.value = true
-            const res = await Api.getOwnerOperationLogs(formInline.value)
+            const res = await Api.getOwnerOperationLogs<PageData<OperationLog>>(formInline.value)
             if (res.code == 2000) {
                 tableData.value = res.data.data
                 pageparm.value.page = res.data.page
@@ -666,7 +656,7 @@
     const getLoginLogsData = async () => {
         try {
             loadingBPage.value = true
-            const res = await Api.getOwnerLoginlog(formInline.value)
+            const res = await Api.getOwnerLoginlog<PageData<LoginLog>>(formInline.value)
             if (res.code == 2000) {
                 tableData.value = res.data.data
                 pageparm.value.page = res.data.page
@@ -690,9 +680,7 @@
         
         try {
             loadingMore.value = true
-            const res = await Api.getOwnMessage({
-                page: formInline.value.page,
-                limit: formInline.value.limit,
+            const res = await Api.getOwnMessage<PageData<UserMessage>>({
                 ...formInline.value
             })
             
@@ -719,13 +707,13 @@
         }
     }
 
-    const callFather = (parm) => {
+    const callFather = (parm: { page: number; limit: number }) => {
         formInline.value.page = parm.page
         formInline.value.limit = parm.limit
-        getData()
+        if (activeTab.value === "logs") { getLogsData(); } else if (activeTab.value === "loginlogs") { getLoginLogsData(); }
     }
 
-    function handleTabClick(e){
+    function handleTabClick(e: string | number){
         if(e == "logs"){
             formInline.value.page = 1
             formInline.value.limit = 10
@@ -751,7 +739,7 @@
     onMounted(async () => {
         loadingPage.value = true
         await userState.getSystemUserInfo()
-        userInfo.value = {...userState.userInfo} // 创建新对象触发响应式更新
+        userInfo.value = {...(userState.userInfo as unknown as PersonalUserInfo)} // 创建新对象触发响应式更新
         loadingPage.value = false
     })
 </script>

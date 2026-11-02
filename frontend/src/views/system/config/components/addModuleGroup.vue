@@ -36,14 +36,18 @@
     </div>
 </template>
 
-<script setup>
+<script setup lang="ts">
     import { ref } from 'vue'
     import { ElMessage } from 'element-plus'
+    import type { FormInstance, FormRules } from 'element-plus'
     import Api from "@/api/api"
     import LyDialog from "@/components/dialog/dialog.vue"
-    import { deepClone } from '@/utils/util.js'
+    import { deepClone } from '@/utils/util'
+    import type { SysConfigItem } from '@/types/system'
 
-    const emit = defineEmits(['refreshData'])
+    const emit = defineEmits<{
+        refreshData: []
+    }>()
 
     // 对话框显示状态
     const dialogVisible = ref(false)
@@ -52,16 +56,16 @@
     // 对话框标题
     const loadingTitle = ref('')
     // 表单引用
-    const formRef = ref(null)
+    const formRef = ref<FormInstance | null>(null)
 
     // 表单数据
-    const formData = ref({
+    const formData = ref<Partial<SysConfigItem>>({
         title: '',
         key: '',
     })
 
     // 表单验证规则
-    const rules = {
+    const rules: FormRules = {
         title: [
             { required: true, message: '请输入分组名称', trigger: 'blur' }
         ],
@@ -89,7 +93,7 @@
      * @param {Object} item - 编辑时的数据对象
      * @param {String} flag - 对话框标题
      */
-    const addModuleFn = (item, flag) => {
+    const addModuleFn = (item: SysConfigItem | null, flag: string) => {
         loadingTitle.value = flag
         dialogVisible.value = true
         if (item) {
@@ -103,7 +107,7 @@
     const submitForm = async () => {
     try {
         // 验证表单
-        const valid = await formRef.value.validate()
+        const valid = await formRef.value?.validate()
         if (!valid) return
         
         loadingSave.value = true

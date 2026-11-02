@@ -14,8 +14,9 @@
     "start": "vite --host",
     "dev": "vite",
     "build": "vite build",
+    "typecheck": "vue-tsc --noEmit",
     "build:backend": "vite build && npm run copy-dist",
-    "copy-dist": "node src/utils/copy-dist.js",
+    "copy-dist": "node src/utils/copy-dist.ts",
     "preview": "vite preview"
   },
   "dependencies": {
@@ -44,15 +45,24 @@
     "xe-utils": "^3.7.4"
   },
   "devDependencies": {
+    "@types/crypto-js": "^4.2.2",
+    "@types/file-saver": "^2.0.7",
+    "@types/js-cookie": "^3.0.6",
+    "@types/lodash-es": "^4.17.12",
+    "@types/node": "^26.6.6",
+    "@types/nprogress": "^0.2.3",
+    "@types/sortablejs": "^1.15.9",
     "@vitejs/plugin-vue": "^5.2.4",
     "fast-glob": "^3.3.3",
     "fs-extra": "^11.3.0",
     "sass": "^1.89.0",
     "terser": "^5.39.2",
+    "typescript": "^6.0.3",
     "vite": "^6.3.5",
     "vite-plugin-compression": "^0.5.1",
     "vite-plugin-svg-icons": "^2.0.1",
     "vite-plugin-vue-setup-extend": "^0.4.0",
-    "vite-svg-loader": "^5.1.0"
+    "vite-svg-loader": "^5.1.0",
+    "vue-tsc": "^3.3.14"
   }
 }

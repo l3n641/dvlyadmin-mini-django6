@@ -22,7 +22,8 @@
                     <!-- 文本输入 -->
                     <template v-if="['text','textarea'].includes(row.form_item_type_label)">
                         <el-input
-                        v-model="formData[row.key]"
+                        :model-value="(formData[row.key] as string | number | undefined)"
+                        @update:model-value="(val: string | number) => (formData[row.key] = val)"
                         :type="row.form_item_type_label"
                         :placeholder="row.placeholder"
                         clearable
@@ -32,7 +33,8 @@
                     <!-- 数字输入 -->
                     <lyInputNumber
                         v-else-if="row.form_item_type_label === 'number'"
-                        v-model="formData[row.key]"
+                        :model-value="(formData[row.key] as number | undefined)"
+                        @update:model-value="(val: number | undefined) => (formData[row.key] = val)"
                         :placeholder="row.placeholder"
                         style="width:100%"
                         :controls="false"
@@ -41,7 +43,8 @@
                     <!-- 日期时间选择器 -->
                     <el-date-picker
                         v-else-if="['datetime','date','time'].includes(row.form_item_type_label)"
-                        v-model="formData[row.key]"
+                        :model-value="(formData[row.key] as string | Date | undefined)"
+                        @update:model-value="(val: string | Date | undefined) => (formData[row.key] = val)"
                         :type="row.form_item_type_label"
                         :placeholder="row.placeholder"
                     />
@@ -49,7 +52,8 @@
                     <!-- 下拉选择 -->
                     <el-select
                         v-else-if="row.form_item_type_label === 'select'"
-                        v-model="formData[row.key]"
+                        :model-value="(formData[row.key] as string | number | undefined)"
+                        @update:model-value="(val: string | number | undefined) => (formData[row.key] = val)"
                         :placeholder="row.placeholder"
                         clearable
                     >
@@ -65,7 +69,8 @@
                     <el-checkbox-group
                         :key="row.id"
                         v-else-if="row.form_item_type_label === 'checkbox'"
-                        v-model="formData[row.key]"
+                        :model-value="(formData[row.key] as (string | number)[])"
+                        @update:model-value="(val: CheckboxValueType[]) => (formData[row.key] = val)"
                         :placeholder="row.placeholder">
                         <el-checkbox
                             v-for="item in row.data_options || []"
@@ -78,7 +83,8 @@
                     <el-radio-group
                         :key="row.id"
                         v-else-if="row.form_item_type_label === 'radio'"
-                        v-model="formData[row.key]"
+                        :model-value="(formData[row.key] as string | number | boolean | undefined)"
+                        @update:model-value="(val: string | number | boolean | undefined) => (formData[row.key] = val)"
                         :placeholder="row.placeholder"
                         clearable
                     >
@@ -93,19 +99,22 @@
                     <el-switch
                         :key="row.id"
                         v-else-if="row.form_item_type_label === 'switch'"
-                        v-model="formData[row.key]"
+                        :model-value="(formData[row.key] as boolean | string | number | undefined)"
+                        @update:model-value="(val: boolean | string | number) => (formData[row.key] = val)"
                         active-color="#13ce66"
                         inactive-color="#ff4949">
                     </el-switch>
                     <!--     图片     -->
                     <div v-else-if="row.form_item_type_label === 'image'" :key="row.id">
-                        <pictureSingleUpload v-model="formData[row.key]"
+                        <pictureSingleUpload
+                                :model-value="(formData[row.key] as string | undefined)"
+                                @update:model-value="(val: string) => (formData[row.key] = val)"
                                 :disabled="false" :round="false" :cropper="false"
                                 title="" :show-file-list="false"
                                 :width="90" :height="90"></pictureSingleUpload>
                     </div>
                     <!--     富文本     -->
-                    <RichTextEditor v-else-if="row.form_item_type_label === 'richtext'" v-model="formData[row.key]"/>
+                    <RichTextEditor v-else-if="row.form_item_type_label === 'richtext'" :model-value="(formData[row.key] as string | undefined)" @update:model-value="(val: string) => (formData[row.key] = val)"/>
                     <!-- 提示文本 -->
                     <span v-if="row.tip" class="tip-text">{{ row.tip }}</span>
                 </template>
@@ -156,20 +165,24 @@
     </div>
 </template>
 
-<script setup>
-    import { ref, watch, nextTick,toRefs,onMounted } from 'vue'
-    import { ElMessage, ElPopconfirm } from 'element-plus'
+<script setup lang="ts">
+    import { ref, watch, toRefs, onMounted, type PropType } from 'vue'
+    import { ElMessage, ElPopconfirm, type CheckboxValueType, type TableInstance } from 'element-plus'
     import Api from '@/api/api'
     import RichTextEditor from '@/components/editor/wangEditor.vue'
     import pictureSingleUpload from '@/components/upload/single-picture.vue'
     import lyInputNumber from "@/components/lyInputNumber.vue"
+    import type { PageData } from '@/types/api'
+    import type { SysConfigItem } from '@/types/system'
 
-    const emit = defineEmits(['updateConfig'])
+    const emit = defineEmits<{
+        updateConfig: []
+    }>()
 
     // 组件属性
     const props = defineProps({
         options: {
-            type: Object,
+            type: Object as PropType<Partial<SysConfigItem>>,
             default: () => ({})
         },
         activeTab: {
@@ -182,15 +195,15 @@
 
     // 响应式数据
     const loading = ref(false)
-    const formList = ref([])
-    const formData = ref({})
-    const tableRef = ref(null)
+    const formList = ref<SysConfigItem[]>([])
+    const formData = ref<Record<string, unknown>>({})
+    const tableRef = ref<TableInstance | null>(null)
 
     // 获取数据
     const fetchData = async () => {
         try {
             loading.value = true
-            const res = await Api.platformsettingsSysconfig({ 
+            const res = await Api.platformsettingsSysconfig<PageData<SysConfigItem>>({ 
                 parent: props.options.id, 
                 limit: 999 
             })
@@ -202,8 +215,8 @@
             }))
             
             // 初始化表单数据
-            formData.value = formList.value.reduce((acc, cur) => {
-                acc[cur.key] = cur.value || (['checkbox', 'array'].includes(cur.form_item_type_label) ? [] : undefined)
+            formData.value = formList.value.reduce<Record<string, unknown>>((acc, cur) => {
+                acc[cur.key] = cur.value || (['checkbox', 'array'].includes(cur.form_item_type_label || '') ? [] : undefined)
                 return acc
             }, {})
             
@@ -244,24 +257,24 @@
     }
 
     // 行编辑
-    const handleEdit = (index) => {
+    const handleEdit = (index: number) => {
         formList.value[index].edit = true
     }
 
     // 取消编辑
-    const handleCancel = (index) => {
+    const handleCancel = (index: number) => {
         formList.value[index].edit = false
         formList.value[index].new_key = formList.value[index].key
     }
 
-    function convertToString(val){
+    function convertToString(val: unknown){
         if(val == undefined || val == null){
             return ""
         }
         return typeof val === 'string' ? val : val.toString();
     }
     // 保存行编辑
-    const handleSave = async (row) => {
+    const handleSave = async (row: SysConfigItem) => {
         try {
             let newvalue = formData.value[row.key]
 
@@ -286,7 +299,7 @@
     }
 
     // 删除行
-    const handleDelete = async (row) => {
+    const handleDelete = async (row: SysConfigItem) => {
         try {
             const res = await Api.platformsettingsSysconfigDelete({ id: row.id })
             if (res.code === 2000) {

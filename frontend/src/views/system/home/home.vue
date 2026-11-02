@@ -151,12 +151,25 @@
     </div>
 </template>
 
-<script setup>
-    import { ref, onMounted,nextTick,computed } from 'vue'
+<script setup lang="ts">
+    import { ref, onMounted, onBeforeUnmount, nextTick, computed } from 'vue'
     import * as echarts from 'echarts'
     import {useUserState} from "@/store/userState";
     import { useRouter } from 'vue-router'
     import config from '@/config'
+
+    interface QuickAction {
+        name: string
+        icon?: string
+        action: string
+    }
+
+    interface ChartOptMutable {
+        legend?: Array<{ textStyle?: { color?: string } }>
+        xAxis?: Array<{ axisLine?: { lineStyle?: { color?: string } }; axisLabel?: { color?: string } }>
+        yAxis?: Array<{ splitLine?: { lineStyle?: { color?: string } }; axisLabel?: { color?: string } }>
+        series?: Array<{ itemStyle?: { borderColor?: string }; emphasis?: { label?: { color?: string } } }>
+    }
 
     const router = useRouter()
     const userState = useUserState()
@@ -186,9 +199,9 @@
     // const quickActions = ref([
     //     { name: '新增用户', icon: 'User', action: 'addUser' },
     // ])
-    let quickActions = computed(() => {
-        let tmparr = []
-        userState.permissions.menus.forEach(item=>{
+    let quickActions = computed<QuickAction[]>(() => {
+        let tmparr: QuickAction[] = []
+        userState.permissions.menus.forEach((item)=>{
             if(item.type == 1){
                 tmparr.push({
                     name:item.name,
@@ -211,16 +224,16 @@
     ])
 
     // 处理快捷操作
-    const handleQuickAction = (action) => {
+    const handleQuickAction = (action: QuickAction) => {
         router.push({path:action.action})
     }
 
     // 初始化图表
-    let visitChart = null
-    let saleChart = null
+    let visitChart: echarts.ECharts | null = null
+    let saleChart: echarts.ECharts | null = null
 
     // 读取当前主题的语义变量（暗色模式自适应）
-    const cssVar = (name, fallback) => {
+    const cssVar = (name: string, fallback: string) => {
         const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim()
         return v || fallback
     }
@@ -234,7 +247,9 @@
     const initCharts = () => {
         const t = chartTheme()
         // 访问量图表（品牌蓝渐变面积线）
-        visitChart = echarts.init(document.getElementById('visit-chart'))
+        const visitEl = document.getElementById('visit-chart')
+        if (!visitEl) return
+        visitChart = echarts.init(visitEl)
         visitChart.setOption({
             tooltip: {
                 trigger: 'axis',
@@ -315,7 +330,9 @@
         })
 
         // 销售占比图表（品牌蓝族渐变环图）
-        saleChart = echarts.init(document.getElementById('sale-chart'))
+        const saleEl = document.getElementById('sale-chart')
+        if (!saleEl) return
+        saleChart = echarts.init(saleEl)
         saleChart.setOption({
             tooltip: {
                 trigger: 'item',
@@ -376,26 +393,26 @@
     }
 
     // 切换暗色模式后重建图表配色（html class 变化监听）
-    let darkObserver = null
+    let darkObserver: MutationObserver | null = null
     const refreshChartTheme = () => {
         // 延迟一帧等 html.dark class 与变量生效
         requestAnimationFrame(() => {
             const t = chartTheme()
             if (visitChart) {
-                const opt = visitChart.getOption()
-                opt.legend[0].textStyle.color = t.axisLabel
-                opt.xAxis[0].axisLine.lineStyle.color = t.splitLine
-                opt.xAxis[0].axisLabel.color = t.axisLabel
-                opt.yAxis[0].splitLine.lineStyle.color = t.splitLine
-                opt.yAxis[0].axisLabel.color = t.axisLabel
-                visitChart.setOption(opt)
+                const opt = visitChart.getOption() as unknown as ChartOptMutable
+                if (opt.legend?.[0]?.textStyle) opt.legend[0].textStyle.color = t.axisLabel
+                if (opt.xAxis?.[0]?.axisLine?.lineStyle) opt.xAxis[0].axisLine.lineStyle.color = t.splitLine
+                if (opt.xAxis?.[0]?.axisLabel) opt.xAxis[0].axisLabel.color = t.axisLabel
+                if (opt.yAxis?.[0]?.splitLine?.lineStyle) opt.yAxis[0].splitLine.lineStyle.color = t.splitLine
+                if (opt.yAxis?.[0]?.axisLabel) opt.yAxis[0].axisLabel.color = t.axisLabel
+                visitChart.setOption(opt as echarts.EChartsOption)
             }
             if (saleChart) {
-                const opt = saleChart.getOption()
-                opt.legend[0].textStyle.color = t.axisLabel
-                opt.series[0].itemStyle.borderColor = t.donutBorder
-                opt.series[0].emphasis.label.color = t.centerText
-                saleChart.setOption(opt)
+                const opt = saleChart.getOption() as unknown as ChartOptMutable
+                if (opt.legend?.[0]?.textStyle) opt.legend[0].textStyle.color = t.axisLabel
+                if (opt.series?.[0]?.itemStyle) opt.series[0].itemStyle.borderColor = t.donutBorder
+                if (opt.series?.[0]?.emphasis?.label) opt.series[0].emphasis.label.color = t.centerText
+                saleChart.setOption(opt as echarts.EChartsOption)
             }
         })
     }
@@ -411,7 +428,6 @@
         darkObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] })
     })
 
-    import { onBeforeUnmount } from 'vue'
     onBeforeUnmount(() => {
         darkObserver && darkObserver.disconnect()
     })

@@ -18,53 +18,64 @@
 	</div>
 </template>
 
-<script setup>
+<script setup lang="ts">
 	import {ref, onMounted } from 'vue'
-	import { useRouter,useRoute } from 'vue-router'
+	import { useRouter,useRoute, type RouteRecordNormalized, type RouteRecordName } from 'vue-router'
+	import type { InputInstance } from 'element-plus'
 	import { autoStorage } from '@/utils/util'
+
+	interface SearchResultItem {
+		name: RouteRecordName | undefined
+		type: string
+		path: string
+		icon: string
+		title: string
+		breadcrumb: string
+	}
 
 	const emits = defineEmits(['success'])
 
 	const router = useRouter()
 
-	let refInput = ref(null)
+	let refInput = ref<InputInstance | null>(null)
 	let searchContent = ref("")
-	let menu = ref([])
-	let result = ref([])
-	let history = ref([])
+	let menu = ref<RouteRecordNormalized[]>([])
+	let result = ref<SearchResultItem[]>([])
+	let history = ref<string[]>([])
 
-	function inputChange(value){
+	function inputChange(value: string){
 		if(value){
 			result.value = menuFilter(value)
 		}else{
 			result.value = []
 		}
 	}
-	function filterMenu(map){
+	function filterMenu(map: RouteRecordNormalized[]){
 		map.forEach(item => {
 			if(!item.meta || item.meta.hidden || item.meta.type=="button"){
 				return false
 			}
 			if(item.meta.type=='iframe'){
-				item.path = `/i/${item.name}`
+				item.path = `/i/${String(item.name)}`
 			}
-			if(item.children&&item.children.length > 0&&!item.component){
-				filterMenu(item.children)
+			if(item.children&&item.children.length > 0&&!item.components?.default){
+				filterMenu(item.children as unknown as RouteRecordNormalized[])
 			}else{
 				menu.value.push(item)
 			}
 		})
 	}
-	function menuFilter(queryString){
-		var res = []
+	function menuFilter(queryString: string): SearchResultItem[]{
+		var res: SearchResultItem[] = []
 		//过滤菜单树
 		var filterMenu = menu.value.filter((item) => {
-			if((item.meta.title).toLowerCase().indexOf(queryString.toLowerCase()) >= 0){
+			if(String(item.meta.title || '').toLowerCase().indexOf(queryString.toLowerCase()) >= 0){
 				return true
 			}
-			if(((item.name) || '').toLowerCase().indexOf(queryString.toLowerCase()) >= 0){
+			if((String(item.name || '')).toLowerCase().indexOf(queryString.toLowerCase()) >= 0){
 				return true
 			}
+			return false
 		})
 		//匹配系统路由（注意：原 var router = router.getRoutes() 中 var 提升遮蔽了外层 useRouter 实例，
 		//右侧 router 为 undefined 必抛 TypeError，导致搜索永远"暂无搜索结果"，改名 allRoutes 修复）
@@ -75,22 +86,23 @@
 			}else{
 				return allRoutes.find(r => r.path == m.path)
 			}
-		}).filter(Boolean)
+		}).filter((r): r is RouteRecordNormalized => Boolean(r))
 		//重组对象
 		filterRouter.forEach(item => {
+			const breadcrumbList = item.meta.breadcrumb as Array<{ title?: string }> | undefined
 			res.push({
 				name: item.name,
-				type: item.meta.type,
+				type: String(item.meta.type || ''),
 				path: item.meta.type=="link"?item.path.slice(1):item.path,
-				icon: item.meta.icon,
-				title: item.meta.title,
+				icon: String(item.meta.icon || ''),
+				title: String(item.meta.title || ''),
 				//breadcrumb 元素是 {title, path} 普通对象（见 autoBreadcrumb.js），不是路由记录，取 v.title
-				breadcrumb: item.meta.breadcrumb ? item.meta.breadcrumb.map(v => v.title).join(' - ') : item.meta.title
+				breadcrumb: Array.isArray(breadcrumbList) ? breadcrumbList.map(v => v.title).join(' - ') : String(item.meta.title || '')
 			})
 		})
 		return res
 	}
-	function to(item){
+	function to(item: SearchResultItem){
 		//script setup 中 this 为 undefined（原 this.input 必抛 TypeError 导致点击结果无法跳转），改用 searchContent
 		if(searchContent.value && !history.value.includes(searchContent.value)){
 			history.value.push(searchContent.value)
@@ -99,7 +111,7 @@
 		if(item.type=="link"){
 			setTimeout(()=>{
 				let a = document.createElement("a")
-					a.style = "display: none"
+					a.style.display = "none"
 					a.target = "_blank"
 					a.href = item.path
 					document.body.appendChild(a)
@@ -111,11 +123,11 @@
 		}
 		emits('success', true)
 	}
-	function historyClick(text){
+	function historyClick(text: string){
 		searchContent.value = text
 		inputChange(text)
 	}
-	function historyClose(index){
+	function historyClose(index: number){
 		history.value.splice(index, 1);
 		if(history.value.length <= 0){
 			autoStorage.remove("SEARCH_HISTORY")
@@ -125,11 +137,11 @@
 	}
 
 	onMounted(()=>{
-		var searchHistory = autoStorage.get("SEARCH_HISTORY") || []
+		var searchHistory = autoStorage.get<string[]>("SEARCH_HISTORY") || []
 		history.value = searchHistory
 		var menuTree = router.getRoutes()
 		filterMenu(menuTree)
-		refInput.value.focus()
+		refInput.value?.focus()
 	})
 </script>
 

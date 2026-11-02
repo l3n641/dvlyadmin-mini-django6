@@ -344,31 +344,46 @@
     </div>
 </template>
 
-<script setup>
-    import { ref, computed, watch, onMounted, onBeforeUnmount,nextTick } from 'vue'
+<script setup lang="ts">
+    import { ref, computed, onMounted, onBeforeUnmount, nextTick } from 'vue'
     import { ElMessage, ElMessageBox } from 'element-plus'
+    import type { FormInstance, FormRules, TreeInstance } from 'element-plus'
+    import type Node from 'element-plus/es/components/tree/src/model/node'
+    import type { AllowDropType, NodeDropType } from 'element-plus/es/components/tree/src/tree.type'
     import IconSelector from '@/components/icons/IconSelector.vue'
-    import Api from "@/api/api.js"
-    import {deepClone} from "@/utils/util.js"
+    import Api from "@/api/api"
+    import { deepClone } from "@/utils/util"
     import XEUtils from "xe-utils";
     import moduleMenuButton from "./components/moduleMenuButton.vue";
     import DialogTableList from "@/components/dialog/dialogTableList.vue"
-    import { useUserState } from "@/store/userState";
     import SvgIcon from '@/components/icons/SvgIcon.vue'
+    import type { Id, PageData } from '@/types/api'
+    import type { MenuButton, MenuField, SysMenu } from '@/types/system'
 
-    let userState = useUserState()
+    interface MenuTreeNode extends SysMenu {
+        path?: string
+        hidden?: boolean
+        columns?: unknown[]
+        children?: MenuTreeNode[]
+    }
 
-    let formRefm = ref(null)
-    let formRefb = ref(null)
-    let formRefc = ref(null)
+    type MenuDialogForm = Partial<SysMenu & MenuButton & MenuField & {
+        link_url?: string
+        buttons?: MenuButton[]
+        columns?: MenuField[]
+    }>
 
-    let apiList = ref([])
+    let formRefm = ref<FormInstance | null>(null)
+    let formRefb = ref<FormInstance | null>(null)
+    let formRefc = ref<FormInstance | null>(null)
+
+    let apiList = ref<{ label: string; value: string }[]>([])
     let isMenuButtonListLoading = ref(false)
     let dialogAutoCreateFieldVisible = ref(false)
     let customMenuFeildModel = ref("")
 
     // 数据源
-    const menus = ref([
+    const menus = ref<MenuTreeNode[]>([
         {
             id: "1",
             parent: null,
@@ -425,11 +440,11 @@
         
         ]
     )
-    let buttonList = ref([])
-    let menuButtonList = ref([])
-    let menuFieldList = ref([])
-    let allCustomModels = ref([])
-    let menuRules = {
+    let buttonList = ref<MenuButton[]>([])
+    let menuButtonList = ref<MenuButton[]>([])
+    let menuFieldList = ref<MenuField[]>([])
+    let allCustomModels = ref<{ model: string; title: string }[]>([])
+    let menuRules: FormRules = {
         /* parent: [
             {required: true, message: '请选择父级菜单',trigger: 'blur'}
         ],*/
@@ -447,7 +462,7 @@
         // ],
     }
 
-    let buttonRules = {
+    let buttonRules: FormRules = {
         name: [
             {required: true, message: '请输入/选择按钮名称',trigger: 'blur'}
         ],
@@ -462,7 +477,7 @@
         ],
     }
 
-    let feildRules = {
+    let feildRules: FormRules = {
         model: [
             {required: true, message: '请选择所属表',trigger: 'blur'}
         ],
@@ -491,15 +506,15 @@
     ]
 
     // 响应式变量
-    const selectedMenu = ref(null)
+    const selectedMenu = ref<MenuTreeNode | null>(null)
     const searchQuery = ref('')
     const dialogVisible = ref(false)
     const dialogTitle = ref('新增')
-    const currentForm = ref('menu')
-    let currentSaveMode = ref('add')
-    const formData = ref({})
+    const currentForm = ref<'menu' | 'button' | 'column'>('menu')
+    let currentSaveMode = ref<'add' | 'edit'>('add')
+    const formData = ref<MenuDialogForm>({})
     const activeTab = ref('button')
-    const menuTree = ref(null)
+    const menuTree = ref<TreeInstance | null>(null)
     const isMobile = ref(false)
 
     // 默认属性
@@ -516,7 +531,7 @@
     })
 
     // 方法
-    function filterNodes(nodes, key) {
+    function filterNodes(nodes: MenuTreeNode[], key: string): MenuTreeNode[] {
         return nodes.filter(node => {
             const match = node.name.toLowerCase().includes(key)
             if (node.children) {
@@ -526,7 +541,7 @@
         })
     }
 
-    function getLevel(node) {
+    function getLevel(node: MenuTreeNode) {
         let level = 0
         let parent = findParent(menus.value, node.parent)
         while (parent) {
@@ -536,7 +551,7 @@
         return level
     }
 
-    function findParent(list, id) {
+    function findParent(list: MenuTreeNode[], id?: Id | null): MenuTreeNode | null {
         for (const item of list) {
             if (item.id === id) return item
             if (item.children) {
@@ -571,15 +586,15 @@
         dialogVisible.value = true
     }
 
-    function editMenu(data) {
+    function editMenu(data: MenuTreeNode) {
         currentForm.value = 'menu'
         currentSaveMode.value = 'edit'
         dialogTitle.value = '编辑菜单'
-        formData.value = deepClone(data)
+        formData.value = deepClone(data) as MenuDialogForm
         dialogVisible.value = true
     }
 
-    function deleteMenu(data) {
+    function deleteMenu(data: MenuTreeNode) {
         ElMessageBox.confirm('确定要删除该菜单吗？', '提示', {
             confirmButtonText: '确定',
             cancelButtonText: '取消',
@@ -599,14 +614,14 @@
         })
     }
 
-    function removeNode(list, id) {
+    function removeNode(list: MenuTreeNode[], id: Id): boolean {
         for (let i = 0; i < list.length; i++) {
             if (list[i].id === id) {
                 list.splice(i, 1)
                 return true
             }
             if (list[i].children) {
-                if (removeNode(list[i].children, id)) {
+                if (removeNode(list[i].children!, id)) {
                     return true
                 }
             }
@@ -614,7 +629,7 @@
         return false
     }
 
-    function updateSortToServer(nodes){
+    function updateSortToServer(nodes: MenuTreeNode[]){
         const payload = {
             menus: nodes.map(node => ({
                 id: node.id,
@@ -633,9 +648,9 @@
         })
     }
 
-    function moveUp(data) {
+    function moveUp(data: MenuTreeNode) {
         const parent = findParent(menus.value, data.parent)
-        const list = parent ? parent.children : menus.value
+        const list = parent ? (parent.children || []) : menus.value
         const index = list.findIndex(i => i.id === data.id)
         if (index > 0) {
             // 先定义变量
@@ -656,9 +671,9 @@
         }
     }
 
-    function moveDown(data) {
+    function moveDown(data: MenuTreeNode) {
         const parent = findParent(menus.value, data.parent);
-        const list = parent ? parent.children : menus.value;
+        const list = parent ? (parent.children || []) : menus.value;
         const index = list.findIndex(i => i.id === data.id);
         
         if (index < list.length - 1) {
@@ -679,23 +694,14 @@
         }
     }
 
-    function refreshTree() {
-        // 强制刷新树组件
-        const data = deepClone(menus.value)
-        menus.value = []
-        nextTick(() => {
-            menus.value = data
-        })
-    }
-
-    function allowDrop(draggingNode, dropNode, type) {
+    function allowDrop(draggingNode: Node, dropNode: Node, type: AllowDropType) {
         // 不允许将节点拖拽到其自身或其子节点上
         if (type === 'inner' && draggingNode.data.id === dropNode.data.id) {
             return false
         }
         
         // 检查是否尝试将节点拖拽到其子节点上
-        let parent = dropNode.parent
+        let parent: Node | null = dropNode.parent
         while (parent) {
             if (parent.data.id === draggingNode.data.id) {
                 return false
@@ -706,22 +712,20 @@
         return true
     }
 
-    function onDrop(draggingNode, dropNode, type) {
+    function onDrop(draggingNode: Node, dropNode: Node, type: NodeDropType) {
         console.log(menus.value,111)
         //draggingNode 拖拽的节点 、dropNode拖拽的目标节点、type 拖拽放置的类型（相对拖拽后的目标节点）
-        let currentNode = draggingNode.data
-        let tmpcsort = currentNode.sort
-        let targetData = dropNode.data;
-        let tmptsort = targetData.sort
-        let yxIndex;//受影响的上一个或下一个节点索引
+        let currentNode = draggingNode.data as MenuTreeNode
+        let targetData = dropNode.data as MenuTreeNode;
+        let tmptsort = targetData.sort ?? 0
+        let yxIndex = -1;//受影响的上一个或下一个节点索引
 
         // 获取新父级 & 新兄弟节点
         let newParent = findParent(menus.value, targetData.parent);
-        let newSiblings = newParent ? newParent.children : menus.value;
+        let newSiblings = newParent ? (newParent.children || []) : menus.value;
         let targetIndex = newSiblings.findIndex(item => item.id === dropNode.data.id);
 
-        let modifyDataArr = []
-        let mustUpdateSameLevelSort = false //是否更新同级的所有sort
+        let modifyDataArr: MenuTreeNode[] = []
         // 使用固定步长重新分配 sort 值（基于当前 index）
         const baseSort = 10;
         if (type === 'before') {
@@ -742,7 +746,6 @@
 
         let yxdata = newSiblings[yxIndex] || null
         if(yxdata && yxdata.sort == currentNode.sort){
-            mustUpdateSameLevelSort = true
             newSiblings.forEach((item, index)=>{
                 item.sort = (index + 1) * baseSort
                 modifyDataArr.push(item)
@@ -752,13 +755,6 @@
         }
         
         updateSortToServer(modifyDataArr);
-        // 更新排序
-        // const parent = findParent(menus.value, currentNode.parent)
-        // let list = parent ? parent.children : menus.value
-        // list.forEach((item, index) => {
-        //     item.sort = index + 1
-        // })
-        // refreshTree();
     }
 
     let loadingMenuPage = ref(false)
@@ -768,16 +764,16 @@
             page:1,
             limit:999
         }
-        Api.apiSystemMenu(params).then(res=>{
+        Api.apiSystemMenu<PageData<MenuTreeNode>>(params).then(res=>{
             loadingMenuPage.value = false
             if(res.code === 2000){
                 // 将列表数据转换为树形数据
-                menus.value = XEUtils.toArrayTree(res.data.data, { parentKey: 'parent' })
+                menus.value = XEUtils.toArrayTree(res.data.data, { parentKey: 'parent' }) as MenuTreeNode[]
             }
         })
     }
 
-    function handleNodeClick(data) {
+    function handleNodeClick(data: MenuTreeNode) {
         menuButtonList.value = []
         menuFieldList.value = []
         selectedMenu.value = data
@@ -800,7 +796,7 @@
         getButtonTemplateData()
     }
 
-    function editButton(row) {
+    function editButton(row: MenuButton) {
         currentForm.value = 'button'
         currentSaveMode.value = 'edit'
         dialogTitle.value = '编辑按钮权限'
@@ -810,7 +806,7 @@
         getButtonTemplateData()
     }
 
-    function deleteButton(row) {
+    function deleteButton(row: MenuButton) {
         ElMessageBox.confirm('确定要删除该条数据吗?', '提示', {
             confirmButtonText: '确定',
             cancelButtonText: '取消',
@@ -829,8 +825,9 @@
     }
 
     function getMenuButtonList(){
+        if (!selectedMenu.value) return
         isMenuButtonListLoading.value = true
-        Api.apiSystemMenuButton({page:1,limit:999,menu:selectedMenu.value.id}).then(res=>{
+        Api.apiSystemMenuButton<PageData<MenuButton>>({page:1,limit:999,menu:selectedMenu.value.id}).then(res=>{
             isMenuButtonListLoading.value = false
             if(res.code === 2000){
                 menuButtonList.value = res.data.data
@@ -845,14 +842,14 @@
         formData.value = {
             title: '',
             model: '',
-            menu:null,
+            menu:undefined,
             field_name: ''
         }
         dialogVisible.value = true
         getAllCustomModels()
     }
 
-    function editColumn(row) {
+    function editColumn(row: MenuField) {
         currentForm.value = 'column'
         currentSaveMode.value = 'edit'
         dialogTitle.value = '编辑列权限'
@@ -861,7 +858,7 @@
         getAllCustomModels()
     }
 
-    function deleteColumn(row) {
+    function deleteColumn(row: MenuField) {
         ElMessageBox.confirm('确定要删除该条数据吗?', '提示', {
             confirmButtonText: '确定',
             cancelButtonText: '取消',
@@ -882,7 +879,7 @@
     async function saveData() {
         if (currentForm.value === 'menu') {
             try {
-                await formRefm.value.validate()
+                await formRefm.value?.validate()
                 loadingMenuPage.value=true
                 let param = {
                     ...formData.value
@@ -909,7 +906,7 @@
             
         } else if (currentForm.value === 'button') {
             try {
-                await formRefb.value.validate()
+                await formRefb.value?.validate()
                 isMenuButtonListLoading.value=true
                 let param = {
                     ...formData.value
@@ -919,7 +916,7 @@
                     apiObj = Api.apiSystemMenuButtonEdit
                 }else{
                     apiObj = Api.apiSystemMenuButtonAdd
-                    param['menu'] = selectedMenu.value.id
+                    param['menu'] = selectedMenu.value?.id
                 }
                 apiObj(param).then(res=>{
                     isMenuButtonListLoading.value=false
@@ -938,7 +935,7 @@
 
         } else if (currentForm.value === 'column') {
             try {
-                await formRefc.value.validate()
+                await formRefc.value?.validate()
                 loadingMenuField.value=true
                 let param = {
                     ...formData.value
@@ -948,7 +945,7 @@
                     apiObj = Api.apiSystemMenuFieldEdit
                 }else{
                     apiObj = Api.apiSystemMenuFieldAdd
-                    param['menu'] = selectedMenu.value.id
+                    param['menu'] = selectedMenu.value?.id
                 }
                 apiObj(param).then(res=>{
                     loadingMenuField.value=false
@@ -970,17 +967,17 @@
         ElMessage.success('保存成功')
     }
 
-    function getMethodTagType(method) {
+    function getMethodTagType(method: number): 'success' | 'primary' | 'warning' | 'danger' | 'info' {
         switch (method) {
             case 0: return 'success'
             case 1: return 'primary'
             case 2: return 'warning'
             case 3: return 'danger'
-            default: return ''
+            default: return 'info'
         }
     }
 
-    function getMethodName(method) {
+    function getMethodName(method: number) {
         switch (method) {
             case 0: return 'GET'
             case 1: return 'POST'
@@ -996,7 +993,7 @@
         isMobile.value = window.innerWidth < 768
     }
 
-    function handleWebPathInput(e){
+    function handleWebPathInput(e: string){
         if(formData.value.type === 1){
             formData.value.component_name = e.replace(/[\/:：]/g, '')
         }
@@ -1004,45 +1001,46 @@
 
     function getSchemeJson(){
         Api.apiSchemeJson().then(res=>{
-            var result = Object.keys(res.paths)
-            var data = []
+            const schema = res as unknown as { paths?: Record<string, unknown> }
+            var result = Object.keys(schema.paths || {})
+            var data: { label: string; value: string }[] = []
             for (const item of result) {
-                const obj = {}
-                obj.label = item
-                obj.value = item
-                data.push(obj)
+                data.push({
+                    label: item,
+                    value: item
+                })
             }
             apiList.value = data
         })
     }
 
-    let moduleMenuButtonTableFlag = ref(null)
+    let moduleMenuButtonTableFlag = ref<InstanceType<typeof DialogTableList> | null>(null)
     let isDialogMenuButtonTableVisible = ref(false)
     function addMenuButtonTemplateTable(){
         isDialogMenuButtonTableVisible.value = true
         nextTick(() => {
-            moduleMenuButtonTableFlag.value.handleOpen(null, "按钮模板")
+            moduleMenuButtonTableFlag.value?.handleOpen({}, "按钮模板")
         })
     }
 
-    let moduleMenuButtonFlag = ref(null)
+    let moduleMenuButtonFlag = ref<InstanceType<typeof moduleMenuButton> | null>(null)
     let isDialogMenuButtonVisible = ref(false)
     function handleMenuButtonTemplateAdd(){
         isDialogMenuButtonVisible.value = true
         nextTick(() => {
-            moduleMenuButtonFlag.value.handleOpen(null, "新增按钮模板")
+            moduleMenuButtonFlag.value?.handleOpen(null, "新增按钮模板")
         })
     }
 
     function handleRefreshMenuButtonTData(){
-        moduleMenuButtonTableFlag.value.refresh()
+        moduleMenuButtonTableFlag.value?.refresh({})
     }
 
-    function handleMenuButtonTemplateOp(row,op){
+    function handleMenuButtonTemplateOp(row: MenuButton, op: 'edit' | 'del'){
         if(op === 'edit'){
             isDialogMenuButtonVisible.value = true
             nextTick(() => {
-                moduleMenuButtonFlag.value.handleOpen(row, "编辑按钮模板")
+                moduleMenuButtonFlag.value?.handleOpen(row, "编辑按钮模板")
             })
         }else if(op === 'del'){
             ElMessageBox.confirm('确定要删除该条数据吗?', '提示', {
@@ -1064,30 +1062,31 @@
     }
 
     function getButtonTemplateData(){
-        Api.apiSystemButtonTemplate({page:1,limit:999}).then(res=>{
+        Api.apiSystemButtonTemplate<PageData<MenuButton>>({page:1,limit:999}).then(res=>{
             if(res.code === 2000){
                 buttonList.value = res.data.data
             }
         })
     }
 
-    function getApiButtonCode(val){
+    function getApiButtonCode(val: string){
         // 根据 val 找到对应的完整 item
         const selectedItem = buttonList.value.find(item => item.name === val);
-        if(selectedItem){
+        if(selectedItem && selectedMenu.value){
             formData.value.value = selectedMenu.value.component_name+":"+selectedItem.value
         }
     }
 
     function buttonBatchCreate(){
         if(selectedMenu.value && selectedMenu.value.type === 1){
+            const menuId = selectedMenu.value.id
             ElMessageBox.prompt('', '请输入RESTful接口前缀', {
                 confirmButtonText: '确定',
                 cancelButtonText: '取消',
                 inputPlaceholder:'如：/api/system/menu/'
             })
             .then(({ value }) => {
-                Api.apiSystemMenuButtonBatchGenerate({'menu':selectedMenu.value.id,'baseapi':value}).then(res=>{
+                Api.apiSystemMenuButtonBatchGenerate({'menu':menuId,'baseapi':value}).then(res=>{
                     if(res.code === 2000){
                         getMenuButtonList()
                     }else{
@@ -1102,9 +1101,10 @@
 
     let loadingMenuField = ref(false)
     function getMenuFieldList(){
+        if (!selectedMenu.value) return
         loadingMenuField.value = true
         menuFieldList.value = []
-        Api.apiSystemMenuField({page:1,limit:999,menu:selectedMenu.value.id}).then(res=>{
+        Api.apiSystemMenuField<PageData<MenuField>>({page:1,limit:999,menu:selectedMenu.value.id}).then(res=>{
             loadingMenuField.value = false
             if(res.code === 2000){
                 menuFieldList.value = res.data.data
@@ -1137,14 +1137,14 @@
     }
 
     function getAllCustomModels(){
-        Api.apiSystemMenuFieldGetModels().then(res=>{
+        Api.apiSystemMenuFieldGetModels<{ model: string; title: string }[]>().then(res=>{
             if(res.code === 2000){
                 allCustomModels.value = res.data
             }
         })
     }
 
-    function handlePMChage(e){
+    function handlePMChage(e: string | number){
         if(e === 'column'){
             getMenuFieldList()
         }else{

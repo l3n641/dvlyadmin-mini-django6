@@ -11,8 +11,8 @@
         :class="textAlign ? 'lyinputnumber_textalign_left' : ''" :disabled="disabled"></el-input-number>
 </template>
   
-<script setup>
-import { ref, computed } from 'vue';
+<script setup lang="ts">
+import { ref, computed, type PropType } from 'vue';
 
 const emits = defineEmits(['update:modelValue', 'change'])
 
@@ -37,7 +37,7 @@ const props = defineProps({
         default: false
     },
     controlsPosition: {
-        type: String,
+        type: String as PropType<'' | 'right'>,
         default: ''
     },
     placeholder: {
@@ -68,7 +68,7 @@ const inputValue = computed({
 })
 
 
-function handleChange(e) {
+function handleChange(e: number | undefined) {
     emits('change', e)
 }
 

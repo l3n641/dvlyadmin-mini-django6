@@ -95,7 +95,7 @@
 	</el-drawer>
 </template>
 
-<script setup>
+<script setup lang="ts">
 	import {ref, onMounted, nextTick } from 'vue'
 	import Api from "@/api/api";
 	import { ElMessage,ElMessageBox } from 'element-plus'
@@ -107,6 +107,17 @@
 	import {useUserState} from "@/store/userState";
 	import { useRouter } from 'vue-router';
 	import { useLywebsocket } from "@/store/websocket";
+	import type { PageData } from '@/types/api'
+
+	interface MsgNotificationItem {
+		id: number | string
+		link?: string
+		notification: {
+			title: string
+			content: string
+			create_datetime: string
+		}
+	}
 	
 	const lywebsocket = useLywebsocket()
 	const router = useRouter()
@@ -117,7 +128,7 @@
 
 	let searchVisible = ref(false)
 	let msg = ref(false)
-	let msgList = ref([])
+	let msgList = ref<MsgNotificationItem[]>([])
 	let onlyRestartVisiable = ref(false)
 	let isLoadingMsg = ref(false)
 
@@ -132,7 +143,7 @@
 	function showMsg(){
 		msg.value = true
 		isLoadingMsg.value = true
-		Api.getOwnMessage({is_read:false,page:1,limit:999}).then(res=>{
+		Api.getOwnMessage<PageData<MsgNotificationItem>>({is_read:false,page:1,limit:999}).then(res=>{
 			isLoadingMsg.value = false
 			if(res.code === 2000){
 				msgList.value = res.data.data
@@ -174,7 +185,7 @@
 		}
 	}
 
-	function handleInfo(command) {
+	function handleInfo(command: string) {
 		if(command == "clearCache"){
 		}
 		else if(command == "personCenter"){
@@ -199,7 +210,7 @@
 		settingDialog.value=true
 	}
 
-	function changeLanguage(langstr){
+	function changeLanguage(langstr: string){
 		currentLang.value = langstr
 		siteThemeStore.setLanguage(langstr)
 	}

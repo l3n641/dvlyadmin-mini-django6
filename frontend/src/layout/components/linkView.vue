@@ -4,7 +4,7 @@
   </div>
 </template>
 
-<script setup>
+<script setup lang="ts">
     import { onMounted } from 'vue'
     import { useRoute, useRouter } from 'vue-router'
 
@@ -14,7 +14,7 @@
     onMounted(() => {
         if (route.meta?.type == 3 && route.meta?.link) {
             // 新窗口打开外链
-            window.open(route.meta.link, '_blank')
+            window.open(route.meta.link as string, '_blank')
             // 返回上一页（避免停留空白页）
             router.go(-1)
         }

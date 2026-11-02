@@ -10,14 +10,22 @@
         <el-pagination class="page-box" :class="'page-box-'+position" :hide-on-single-page="hideOnSinglePage" @size-change="handleSizeChange" @current-change="handleCurrentChange" background :size="small?'small':'default'" v-model:current-page="childMsg.page" :page-sizes="pageSizes" :page-size="childMsg.limit" :layout="layout" :total="childMsg.total"></el-pagination>
     </div>
 </template>
-<script setup>
-    import {ref, onMounted, reactive, computed} from 'vue'
+<script setup lang="ts">
+    import {ref, onMounted, reactive, computed, type PropType} from 'vue'
 
-    const emit = defineEmits(["callFather"])
+    interface PaginationData {
+        page: number
+        limit: number
+        total?: number
+    }
+
+    const emit = defineEmits<{
+        callFather: [parm: { page: number; limit: number }]
+    }>()
 
     const props = defineProps({
-        childMsg: { type: Object, default: () => {} },
-        pageSizes: { type: Array, default: [10,20,30,40,50,100,200,500] },
+        childMsg: { type: Object as PropType<PaginationData>, default: () => ({ page: 1, limit: 20, total: 0 }) },
+        pageSizes: { type: Array as PropType<number[]>, default: () => [10,20,30,40,50,100,200,500] },
         layout: { type: String, default: "total, sizes, prev, pager, next, jumper" },
         small: {type:Boolean, default:false},
         border: {type:Boolean, default:true},
@@ -30,13 +38,13 @@
         limit: props.childMsg.limit || 20,
     })
 
-    function handleSizeChange(val) {
+    function handleSizeChange(val: number) {
         pageparm.value.limit = val
         pageparm.value.page = 1
         emit('callFather', pageparm.value)
     }
 
-    function handleCurrentChange(val) {
+    function handleCurrentChange(val: number) {
         pageparm.value.page = val
         emit('callFather', pageparm.value)
     }

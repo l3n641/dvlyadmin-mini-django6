@@ -42,25 +42,30 @@
 	<el-empty v-else description="暂无可配置的列" :image-size="80"></el-empty>
 </template>
 
-<script setup>
-	import { ref, reactive, watchEffect, onMounted } from 'vue'
+<script setup lang="ts">
+	import { ref, watchEffect, onMounted, type PropType } from 'vue'
 	import Sortable from 'sortablejs'
 	import { DCaret } from '@element-plus/icons-vue'
+	import type { TableColumnItem } from './table'
 
 	// Props
 	const props = defineProps({
 		column: {
-			type: Array,
+			type: Array as PropType<TableColumnItem[]>,
 			default: () => []
 		}
 	})
 
 	// Emits
-	const emit = defineEmits(['userChange', 'back', 'save'])
+	const emit = defineEmits<{
+		userChange: [val: TableColumnItem[]]
+		back: [val: TableColumnItem[]]
+		save: [val: TableColumnItem[]]
+	}>()
 
 	// Data
 	const isSave = ref(false)
-	const usercolumn = ref(JSON.parse(JSON.stringify(props.column || [])))
+	const usercolumn = ref<TableColumnItem[]>(JSON.parse(JSON.stringify(props.column || [])))
 
 	// Watcher for usercolumn changes
 	watchEffect(() => {
@@ -76,12 +81,14 @@
 
 	// Methods
 	function rowDrop() {
-		const tbody = list.value.querySelector('ul')
+		const tbody = list.value?.querySelector('ul')
+		if (!tbody) return
 		Sortable.create(tbody, {
 			handle: '.move',
 			animation: 300,
 			ghostClass: 'ghost',
 			onEnd({ newIndex, oldIndex }) {
+				if (oldIndex === undefined || newIndex === undefined) return
 				const tableData = usercolumn.value
 				const currRow = tableData.splice(oldIndex, 1)[0]
 				tableData.splice(newIndex, 0, currRow)
@@ -97,7 +104,7 @@
 		emit('save', usercolumn.value)
 	}
 
-	const list = ref(null)
+	const list = ref<HTMLElement | null>(null)
 
 	defineExpose({
       	isSave,

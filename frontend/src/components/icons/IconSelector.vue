@@ -57,12 +57,12 @@
         </ly-dialog>
     </div>
 </template>
-<script setup>
+<script setup lang="ts">
     import { ref, watch, onMounted } from 'vue'
     import * as ElIcons from '@element-plus/icons-vue'
     import LyDialog from '@/components/dialog/dialog.vue'
-    import { getIconList } from './iconlist.js'
-    import { deepClone } from '@/utils/util.js'
+    import { getIconList } from './iconlist'
+    import { deepClone } from '@/utils/util'
 
     const props = defineProps({
         modelValue: {
@@ -73,12 +73,17 @@
 
     const emit = defineEmits(['update:modelValue'])
 
+    interface IconCategory {
+        name: string
+        icons: string[]
+    }
+
     const dialogTitle = ref('图标选择器')
     const dialogVisible = ref(false)
     const iconText = ref(props.modelValue)
     const searchIconText = ref('')
-    const iconDataList = ref([])
-    const oldIcons = ref([])
+    const iconDataList = ref<IconCategory[]>([])
+    const oldIcons = ref<IconCategory[]>([])
 
     const loadIcons = () => {
     const extendIcons = getIconList()
@@ -105,13 +110,13 @@
         dialogVisible.value = false
     }
 
-    const chooseIcon = (iconName) => {
+    const chooseIcon = (iconName: string) => {
         iconText.value = iconName
         emit('update:modelValue', iconName)
         handleClose()
     }
 
-    const handleChange = (val) => {
+    const handleChange = (val: string) => {
         if (val) {
             const filterData = deepClone(oldIcons.value)
             filterData.forEach((category) => {

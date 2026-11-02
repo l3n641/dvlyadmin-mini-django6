@@ -14,11 +14,11 @@
                     </el-radio-group>
                 </el-form-item>
                 <el-form-item label="发送对象" prop="users" v-if="formData.target_type == 1 && !isUserOwnMsg" class="is-required">
-                    <ly-table-select v-model="formData.users" :apiObj="Api.apiSystemUser" multiple clearable collapse-tags collapse-tags-tooltip :props="tableSelectProps">
+                    <ly-table-select v-model="selectedUsers" :apiObj="Api.apiSystemUser" multiple clearable collapse-tags collapse-tags-tooltip :props="tableSelectProps">
                         <template #header="{form, submit}">
                             <el-form :inline="true" :model="form">
                                 <el-form-item>
-                                    <el-input type="text" v-model="form.username" placeholder="请输入用户名"></el-input>
+                                    <el-input type="text" v-model="(form.username as string)" placeholder="请输入用户名"></el-input>
                                 </el-form-item>
                                 <el-form-item>
                                     <el-button type="primary" @click="submit">查询</el-button>
@@ -44,40 +44,52 @@
     </div>
 </template>
 
-<script setup>
-    import { ref, onMounted, onUnmounted } from 'vue'
-    import { ElMessage, ElMessageBox } from 'element-plus'
+<script setup lang="ts">
+    import { ref, computed, onMounted, onUnmounted } from 'vue'
+    import { ElMessage } from 'element-plus'
+    import type { FormInstance, FormRules } from 'element-plus'
     import Api from "@/api/api"
     import RichTextEditor from '@/components/editor/wangEditor.vue'
     import LyDialog from "@/components/dialog/dialog.vue"
     import { deepClone } from "@/utils/util"
     import LyTableSelect from "@/components/lyTableSelect.vue";
+    import type { DialogMode } from '@/types/crud'
+    import type { MessageNotice } from '@/types/system'
 
     // 定义emit事件
-    const emits = defineEmits(['refreshData', 'closed'])
+    const emits = defineEmits<{
+        refreshData: []
+        closed: []
+    }>()
 
     // 响应式数据
     const dialogVisible = ref(false)
     const loadingSave = ref(false)
-    const loadingTitle = ref('')
-    const rulesForm = ref(null)
+    const rulesForm = ref<FormInstance | null>(null)
 
     let isUserOwnMsg = ref(false)
-    let mode = ref("add")
-    const titleMap = {
+    let mode = ref<DialogMode>("add")
+    const titleMap: Record<DialogMode, string> = {
         add: '新增',
         edit: '编辑',
         detail: '详情'
     }
 
-    const formData = ref({
+    const formData = ref<Partial<MessageNotice>>({
         title: '',
         content: '',
         target_type: 0,
         users: [],
     })
 
-    const rules = ref({
+    const selectedUsers = computed<Record<string, unknown>[]>({
+        get: () => (formData.value.users || []) as Record<string, unknown>[],
+        set: (val) => {
+            formData.value.users = val as Array<{ id: string | number }>
+        }
+    })
+
+    const rules = ref<FormRules>({
         title: [
             { required: true, message: '请填写公告标题', trigger: 'blur' }
         ],
@@ -92,7 +104,7 @@
     })
 
     // 方法定义
-    const onFocusIn = (e) => {
+    const onFocusIn = (e: FocusEvent) => {
         e.stopImmediatePropagation() // 阻止当前和后面的一系列事件
     }
 
@@ -109,7 +121,7 @@
         }
     }
 
-    const addModuleFn = (item, modeType = 'add') => {
+    const addModuleFn = (item: MessageNotice | null, modeType: DialogMode = 'add') => {
         mode.value = modeType
         dialogVisible.value = true
         if (item) {
@@ -127,16 +139,16 @@
     }
 
     const submitData = () => {
-        rulesForm.value.validate((valid) => {
+        rulesForm.value?.validate((valid: boolean) => {
             if (valid) {
                 loadingSave.value = true
-                const param = {
+                const param: Partial<MessageNotice> = {
                     ...formData.value
                 }
                 
                 // 处理表单组件返回的选中数据(去除杂数据)为id数组['1','2']
-                if (param.users.length > 0) {
-                    param.users = param.users.map(item => item.id)
+                if (param.users && param.users.length > 0) {
+                    param.users = param.users.map(item => typeof item === 'object' ? item.id : item)
                 }
                 
                 const apiCall = param.id ? Api.messagesMessagenoticeEdit : Api.messagesMessagenoticeAdd

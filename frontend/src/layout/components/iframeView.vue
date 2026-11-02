@@ -8,11 +8,11 @@
 
 <template>
 	<div class="iframe-pages">
-        <iframe :key="route.meta.link" :src="route.meta.link" frameborder='0'></iframe>
+        <iframe :key="(route.meta.link as string)" :src="(route.meta.link as string)" frameborder='0'></iframe>
 	</div>
 </template>
 
-<script setup>
+<script setup lang="ts">
     import { useRoute } from 'vue-router'
     const route = useRoute()
 	

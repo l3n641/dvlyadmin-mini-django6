@@ -34,21 +34,29 @@
     </div>
 </template>
 
-<script setup>
+<script setup lang="ts">
     import { ElMessage, ElMessageBox } from 'element-plus'
     import { autoStorage } from "@/utils/util";
     import { useRouter } from 'vue-router'
     import { ref, onMounted } from 'vue'
 
+    interface StarItem {
+        top: string
+        left: string
+        width: string
+        height: string
+        animationDelay: string
+    }
+
     const router = useRouter()
-    const stars = ref([])
+    const stars = ref<StarItem[]>([])
 
     onMounted(() => {
         createStars()
     })
 
     function createStars() {
-        const newStars = []
+        const newStars: StarItem[] = []
         for (let i = 0; i < 100; i++) {
             newStars.push({
                 top: `${Math.random() * 100}%`,

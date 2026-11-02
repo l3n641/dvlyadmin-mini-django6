@@ -20,14 +20,31 @@
 	</el-form>
 </template>
 
-<script setup>
+<script setup lang="ts">
 	import {ref, onMounted,watch,computed ,nextTick} from 'vue'
 	import {autoStorage,setToken,setRefreshToken} from '@/utils/util'
-	import { ElMessage } from 'element-plus'
+	import { ElMessage, type FormInstance, type FormRules } from 'element-plus'
 	import { useRouter,useRoute } from 'vue-router'
 	import Api from "@/api/api"
 	import sysConfig from "@/config"
 	import {useUserState} from "@/store/userState";
+
+	interface RegisterForm {
+		username: string
+		password: string
+		captcha: string
+		captchaKey: string | null
+	}
+
+	interface CaptchaResult {
+		key: string
+		image_base: string
+	}
+
+	interface LoginTokenResult {
+		access: string
+		refresh: string
+	}
 
 	const userState = useUserState()
 
@@ -42,14 +59,14 @@
 
 	const router = useRouter()
 
-	let formData = ref({
+	let formData = ref<RegisterForm>({
 		username: "",
 		password: "",
 		captcha: "",
 		captchaKey: null,
 	})
-	let image_base = ref(null)
-	let rules = ref({
+	let image_base = ref<string>('')
+	let rules = ref<FormRules<RegisterForm>>({
 		username: [
 			{required: true, message: "请输入账号", trigger: 'blur'}
 		],
@@ -66,9 +83,9 @@
 	* 获取验证码
 	*/
 	function getCaptchas () {
-		Api.getCaptcha().then((res) => {
+		Api.getCaptcha<CaptchaResult>().then((res) => {
 			if(res.code == 2000){
-				formData.value.captcha = null
+				formData.value.captcha = ''
 				formData.value.captchaKey = res.data.key
 				image_base.value = res.data.image_base
 			}else{
@@ -77,7 +94,7 @@
 		})
 	}
 
-	let loginFormRef = ref(null)
+	let loginFormRef = ref<FormInstance | null>(null)
 
 	// function submitLogin() {
 	// 	islogining.value = true
@@ -108,10 +125,10 @@
 			islogining.value = true; // 开启加载状态
 
 			// 1. 表单验证
-			await loginFormRef.value.validate();
+			await loginFormRef.value?.validate();
 
 			// 2. 调用登录接口（重点修改部分）
-			const res = await Api.getToken(formData.value);
+			const res = await Api.getToken<LoginTokenResult>(formData.value);
     
 			if (res.code === 2000) {
 				// 3. 登录成功处理
@@ -126,9 +143,9 @@
 				getCaptchas(); // 刷新验证码
 			}
 
-		} catch (error) {
+		} catch (error: unknown) {
 			// 区分验证失败和请求失败
-			if (error.fields) {
+			if (typeof error === 'object' && error !== null && 'fields' in error && (error as { fields?: unknown }).fields) {
 				ElMessage.warning('请填写正确的登录信息');
 			} else {
 				ElMessage.error('登录失败，请重试');

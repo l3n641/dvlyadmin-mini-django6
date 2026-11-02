@@ -82,34 +82,41 @@
     </ly-dialog>
 </template>
 
-<script setup>
+<script setup lang="ts">
     import { ref, onMounted } from 'vue'
     import lyDialog from "@/components/dialog/dialog.vue"
-    import {deepClone,safeDelete} from "@/utils/util.js"
-    import Api from "@/api/api.js"
+    import {deepClone,safeDelete} from "@/utils/util"
+    import Api from "@/api/api"
     import { ElMessage, ElMessageBox } from 'element-plus'
+    import type { FormInstance, FormRules } from 'element-plus'
     import XEUtils from "xe-utils";
-    import { createCrudConfig } from '../crud.js'
+    import { createCrudConfig } from '../crud'
     import pictureSingleUpload from '@/components/upload/single-picture.vue'
+    import type { PageData } from '@/types/api'
+    import type { DialogMode } from '@/types/crud'
+    import type { SysDept, SysRole, SysUser } from '@/types/system'
 
-    const emits = defineEmits(['refreshData', 'closed'])
+    const emits = defineEmits<{
+        refreshData: []
+        closed: []
+    }>()
 
     let crudOptions = ref(createCrudConfig().crudOptions)
 
-    let mode = ref("add")
-    const titleMap = {
+    let mode = ref<DialogMode>("add")
+    const titleMap: Record<DialogMode, string> = {
         add: '新增',
         edit: '编辑',
         detail: '查看'
     }
     let visible = ref(false)
     let isSaveing = ref(false)
-    let dialogForm = ref(null)
+    let dialogForm = ref<FormInstance | null>(null)
 
-    let rolelist = ref([])
+    let rolelist = ref<SysRole[]>([])
     
     // 表单数据
-    let formData = ref({
+    let formData = ref<Partial<SysUser>>({
         avatar:"",
         dept: "",
         name: "",
@@ -124,14 +131,14 @@
     let loginpassword = [{required: true, message: '请输入密码',trigger: 'blur'}]
     
     // 验证规则
-    let rules = {
+    let rules: FormRules = {
         username: [{required: true, message: '请输入用户账号', trigger: 'change'}],
         name: [{required: true, message: '请输入用户姓名', trigger: 'blur' }],
         dept: [{ required: true, message: '请选择所属部门', trigger: 'blur' }],
     }
     
     // 所需数据选项()
-    const deptList = ref([])
+    const deptList = ref<SysDept[]>([])
 
     let genderList = [
         {id:2,name:"男"},
@@ -140,7 +147,7 @@
     ]
     
     // 方法
-    const handleOpen = (item = null,modeType = 'add') => {
+    const handleOpen = (item: SysUser | null = null, modeType: DialogMode = 'add') => {
         mode.value = modeType
         visible.value = true
         if(item){
@@ -149,15 +156,15 @@
     }
     
     const getGroup = async () => {
-        Api.apiSystemDept({page:1,limit:999,status:1}).then(res=>{
+        Api.apiSystemDept<PageData<SysDept>>({page:1,limit:999,status:1}).then(res=>{
             if(res.code === 2000){
-                deptList.value = XEUtils.toArrayTree(res.data.data, { parentKey: 'parent', strict: false })
+                deptList.value = XEUtils.toArrayTree(res.data.data, { parentKey: 'parent', strict: false }) as SysDept[]
             }
         })
     }
 
     function getapiSystemRole(){
-        Api.apiSystemRole({page:1,limit:999,status:1}).then(res=>{
+        Api.apiSystemRole<PageData<SysRole>>({page:1,limit:999,status:1}).then(res=>{
             if(res.code ==2000) {
                 rolelist.value = res.data.data
             }
@@ -165,7 +172,7 @@
     }
     
     const submit = () => {
-        dialogForm.value.validate(async (valid) => {
+        dialogForm.value?.validate(async (valid: boolean) => {
             if (valid) {
                 isSaveing.value = true
                 let apiObj = crudOptions.value.request.add

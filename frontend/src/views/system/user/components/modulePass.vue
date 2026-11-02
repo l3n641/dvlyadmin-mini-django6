@@ -25,19 +25,26 @@
     </ly-dialog>
 </template>
 
-<script setup>
+<script setup lang="ts">
     import { ref, onMounted } from 'vue'
     import lyDialog from "@/components/dialog/dialog.vue"
-    import {deepClone} from "@/utils/util.js"
+    import {deepClone} from "@/utils/util"
     import { ElMessage, ElMessageBox } from 'element-plus'
-    import { createCrudConfig } from '../crud.js'
+    import type { FormInstance, FormRules } from 'element-plus'
+    import { createCrudConfig } from '../crud'
+    import type { ResetPassParams, SysUser } from '@/types/system'
 
-    const emits = defineEmits(['refreshData', 'closed'])
+    type PassMode = 'pass' | 'add' | 'edit' | 'detail'
+
+    const emits = defineEmits<{
+        refreshData: []
+        closed: []
+    }>()
 
     let crudOptions = ref(createCrudConfig().crudOptions)
 
-    let mode = ref("add")
-    const titleMap = {
+    let mode = ref<PassMode>("add")
+    const titleMap: Record<PassMode, string> = {
         pass:"重置密码",
         add: '新增',
         edit: '编辑',
@@ -45,23 +52,23 @@
     }
     let visible = ref(false)
     let isSaveing = ref(false)
-    let dialogForm = ref(null)
+    let dialogForm = ref<FormInstance | null>(null)
     
     // 表单数据
-    let formData = ref({
+    let formData = ref<ResetPassParams>({
         newPassword:"",
         confirmPassword: "",
     })
     
     // 验证规则
-    let rules = {
+    let rules: FormRules = {
         newPassword: [{required: true, message: '请输入密码', trigger: 'blur'}],
         confirmPassword: [{required: true, message: '请输入确认密码', trigger: 'blur' }],
     }
     
     
     // 方法
-    const handleOpen = (item = null,modeType = 'pass') => {
+    const handleOpen = (item: SysUser | null = null, modeType: PassMode = 'pass') => {
         mode.value = modeType
         visible.value = true
         if(item){
@@ -71,7 +78,7 @@
     
     
     const submit = () => {
-        dialogForm.value.validate(async (valid) => {
+        dialogForm.value?.validate(async (valid: boolean) => {
             if (valid) {
                 if (formData.value.newPassword !== formData.value.confirmPassword) {
                     ElMessage.error('两次输入的密码不一致')

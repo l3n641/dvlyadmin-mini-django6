@@ -99,9 +99,9 @@
 				<div class="lybbn-panel-side-scroll">
 					<el-scrollbar>
 						<ul>
-							<li v-for="item in menu" :key="item" :class="pmenu.path==item.path?'active':''" @click="showMenu(item)">
-								<el-icon><component :is="item.meta.icon || 'menu'" /></el-icon>
-								<p>{{ item.meta.title }}</p>
+							<li v-for="item in menu" :key="item.path" :class="pmenu.path==item.path?'active':''" @click="showMenu(item)">
+								<el-icon><component :is="item.meta?.icon || 'menu'" /></el-icon>
+								<p>{{ item.meta?.title }}</p>
 							</li>
 						</ul>
 					</el-scrollbar>
@@ -163,7 +163,7 @@
 	</el-dialog>
 </template>
 
-<script setup>
+<script setup lang="ts">
 
 import { ref, onMounted, watch, computed, nextTick, onBeforeUnmount } from 'vue'
 
@@ -175,7 +175,7 @@ import { useSiteThemeStore } from "@/store/siteTheme";
 import { useKeepAliveStore } from "@/store/keepAlive";
 import { useUserState } from "@/store/userState";
 import { useRoutesList } from "@/store/routesList";
-import { useRouter, useRoute } from 'vue-router'
+import { useRouter, useRoute, type RouteRecordRaw } from 'vue-router'
 import config from '@/config'
 import Api from "@/api/api";
 import { ElMessageBox } from 'element-plus'
@@ -187,7 +187,7 @@ const router = useRouter()
 
 // v4 顶栏命令面板：Ctrl K / Cmd K 快捷键
 const searchVisible = ref(false)
-function onGlobalKeydown(e){
+function onGlobalKeydown(e: KeyboardEvent){
 	if ((e.ctrlKey || e.metaKey) && (e.key === 'k' || e.key === 'K')) {
 		e.preventDefault()
 		searchVisible.value = true
@@ -201,10 +201,20 @@ const KeepAliveStore = useKeepAliveStore()
 const storesRoutesList = useRoutesList()
 const userState = useUserState()
 
+interface BreadcrumbNode {
+	path?: string
+	meta?: {
+		title?: string
+		icon?: string
+		[key: string]: unknown
+	}
+	children?: RouteRecordRaw[]
+}
+
 // let menu = ref([])
-let pmenu = ref({})
-let nextMenu = ref([])
-let active = ref("")
+let pmenu = ref<BreadcrumbNode>({})
+let nextMenu = ref<RouteRecordRaw[]>([])
+let active = ref<string>("")
 
 let contextMenuVisible = ref(false)
 let left = ref(0)
@@ -235,12 +245,12 @@ function setMenuCollapsed() {
 
 //退出最大化
 function exitMaximize() {
-	document.getElementById('app').classList.remove('main-maximize')
+	document.getElementById('app')?.classList.remove('main-maximize')
 }
 
 //转换外部链接的路由
-function filterUrl(map) {
-	var newMap = []
+function filterUrl(map: RouteRecordRaw[]): RouteRecordRaw[] {
+	var newMap: RouteRecordRaw[] = []
 	map && map.forEach(item => {
 		item.meta = item.meta ? item.meta : {};
 		//处理隐藏
@@ -249,7 +259,7 @@ function filterUrl(map) {
 		}
 		//处理http
 		if (item.meta.type == 'iframe') {
-			item.path = `/i/${item.name}`;
+			item.path = `/i/${String(item.name)}`;
 		}
 		//递归循环
 		if (item.children && item.children.length > 0) {
@@ -265,12 +275,13 @@ function filterUrl(map) {
 function showThis(update=true) {
 	nextTick(() => {
 		if(update){
-			pmenu.value = route.meta.breadcrumb ? route.meta.breadcrumb[0] : {}
-			nextMenu.value = filterUrl2(pmenu.value.children)
+			const breadcrumb = route.meta.breadcrumb as BreadcrumbNode[] | undefined
+			pmenu.value = breadcrumb ? breadcrumb[0] : {}
+			nextMenu.value = filterUrl2(pmenu.value.children ?? [])
 		}
 		//新增嵌套路由根据activeMenu决定高亮菜单
 		if(route.meta && route.meta.activeMenu){
-			active.value = route.meta.activeMenu;
+			active.value = route.meta.activeMenu as string;
 		}else{
 			active.value = route.path;
 		}
@@ -278,11 +289,11 @@ function showThis(update=true) {
 }
 
 //点击显示
-function showMenu(route) {
-	pmenu.value = route;
-	nextMenu.value = filterUrl2(route.children);
-	if((!route.children || route.children.length == 0) && route.component){
-		router.push({path: route.path})
+function showMenu(routeItem: RouteRecordRaw) {
+	pmenu.value = routeItem as unknown as BreadcrumbNode;
+	nextMenu.value = filterUrl2(routeItem.children ?? []);
+	if((!routeItem.children || routeItem.children.length == 0) && routeItem.component){
+		router.push({path: routeItem.path})
 		nextMenu.value = []
 	}
 }
@@ -298,9 +309,9 @@ function closeContextMenu() {
 }
 
 // 点击其他地方时关闭右键菜单
-let lyleftMenuContext = ref(null)
-function handleClickOutside(event) {
-	if (lyleftMenuContext.value && !lyleftMenuContext.value.contains(event.target)) {
+let lyleftMenuContext = ref<HTMLElement | null>(null)
+function handleClickOutside(event: MouseEvent) {
+	if (lyleftMenuContext.value && !lyleftMenuContext.value.contains(event.target as Node | null)) {
 		closeContextMenu();
 	}
 }
@@ -327,19 +338,19 @@ function handleRefreshPage(){
 }
 
 //暂时废弃
-function openContextMenu(e) {
+function openContextMenu(e: MouseEvent) {
 	e.preventDefault();// 隐藏默认的浏览器右键菜单
 	e.stopPropagation(); // 阻止事件冒泡
-	var obj = e.target;
-	if (obj.role == 'menuitem') {
-		targetPath.value = obj.querySelector("#rightContextMenuItem").innerText
+	var obj = e.target as HTMLElement | null;
+	if (obj && obj.getAttribute('role') == 'menuitem') {
+		targetPath.value = (obj.querySelector("#rightContextMenuItem") as HTMLElement | null)?.innerText || ""
 		contextMenuVisible.value = true
 		left.value = e.clientX + 1;
 		top.value = e.clientY + 1;
 		//右键菜单边缘化位置处理（防止在最边缘右键右健菜单消失部分）
 		nextTick(() => {
 			let ct = document.getElementById("lyleftMenuContext");
-			if (document.body.offsetWidth - e.clientX < ct.offsetWidth) {
+			if (ct && document.body.offsetWidth - e.clientX < ct.offsetWidth) {
 				left.value = document.body.offsetWidth - ct.offsetWidth - 1;
 				top.value = e.clientY + 1;
 			}
@@ -349,7 +360,7 @@ function openContextMenu(e) {
 	}
 }
 
-function openContextMenuItem(e,path){
+function openContextMenuItem(e: MouseEvent, path: string){
 	if (!path) return
 	e.preventDefault();// 隐藏默认的浏览器右键菜单
 	e.stopPropagation(); // 阻止事件冒泡
@@ -360,7 +371,7 @@ function openContextMenuItem(e,path){
 	//右键菜单边缘化位置处理（防止在最边缘右键右健菜单消失部分）
 	nextTick(() => {
 		let ct = document.getElementById("lyleftMenuContext");
-		if (document.body.offsetWidth - e.clientX < ct.offsetWidth) {
+		if (ct && document.body.offsetWidth - e.clientX < ct.offsetWidth) {
 			left.value = document.body.offsetWidth - ct.offsetWidth - 1;
 			top.value = e.clientY + 1;
 		}
@@ -373,8 +384,8 @@ let dataInfo = ref({
 	n_ver:"",
 })
 
-function filterUrl2(map) {
-	var newMap = []
+function filterUrl2(map: RouteRecordRaw[]): RouteRecordRaw[] {
+	var newMap: RouteRecordRaw[] = []
 	map && map.forEach(item => {
 		item.meta = item.meta ? item.meta : {};
 		//处理隐藏

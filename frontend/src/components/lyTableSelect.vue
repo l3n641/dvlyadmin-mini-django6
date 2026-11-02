@@ -9,7 +9,8 @@
 <template>
 	<el-select
 		ref="selectRef"
-		v-model="defaultValue"
+		:model-value="defaultValue ?? undefined"
+		@update:model-value="(val: TableSelectValue) => { defaultValue = val }"
 		:size="size"
 		:clearable="clearable"
 		:multiple="multiple"
@@ -62,19 +63,36 @@
 	</el-select>
 </template>
 
-<script setup>
-	import { ref, computed, watch, onMounted, nextTick } from 'vue'
+<script setup lang="ts">
+	import { ref, computed, watch, onMounted, nextTick, type PropType } from 'vue'
 	import { useWindowSize } from '@vueuse/core'
 	import Pagination from "@/components/Pagination.vue"
-	import { ElMessage } from 'element-plus'
+	import { ElMessage, ElSelect, type ComponentSize, type TableInstance } from 'element-plus'
+	import type { ApiParams, ApiResponse, PageData } from '@/types/api'
+
+	type TableSelectRow = Record<string, unknown>
+	type TableSelectValue = TableSelectRow | TableSelectRow[] | null | undefined
+	type TableSelectApiFn = {
+		bivarianceHack(params?: ApiParams): Promise<ApiResponse<PageData<TableSelectRow>>>
+	}['bivarianceHack']
+
+	interface ElSelectInternal {
+		states: {
+			selected: Array<{
+				currentLabel: string
+				value: TableSelectRow
+			}>
+		}
+		selectedLabel: string
+	}
 
 	const props = defineProps({
-		modelValue: null,
+		modelValue: { type: [Object, Array] as PropType<TableSelectValue>, default: null },
 		successCode: { type: Number, default: 2000 }, // 网络请求完成代码
-		apiObj: { type: Function, default: null }, // 网络请求的实例
-		params: { type: Object, default: () => ({}) }, // 网络请求的额外参数
+		apiObj: { type: Function as PropType<TableSelectApiFn | null>, default: null }, // 网络请求的实例
+		params: { type: Object as PropType<ApiParams>, default: () => ({}) }, // 网络请求的额外参数
 		placeholder: { type: String, default: "请选择" },
-		size: { type: String, default: "default" },
+		size: { type: String as PropType<ComponentSize>, default: "default" },
 		clearable: { type: Boolean, default: false },
 		multiple: { type: Boolean, default: false },
 		filterable: { type: Boolean, default: false },
@@ -83,15 +101,15 @@
 		disabled: { type: Boolean, default: false },
 		tableWidth: { type: Number, default: 0 },//0表示100%
 		mode: { type: String, default: "popover" },
-		props: { type: Object, default: () => ({}) }
+		props: { type: Object as PropType<Partial<{ label: string; value: string; page: string; pageSize: string }>>, default: () => ({}) }
 	})
 
 	const emit = defineEmits(['update:modelValue', 'change'])
 
 	// 响应式数据
 	const loading = ref(false)
-	const defaultValue = ref(props.multiple ? [] : null)
-	const tableData = ref([])
+	const defaultValue = ref<TableSelectValue>(props.multiple ? [] : null)
+	const tableData = ref<TableSelectRow[]>([])
 	const formInline = ref({
 		page: 1,
 		limit: 10
@@ -101,9 +119,9 @@
 		limit: 10,
 		total: 0
 	})
-	const formData = ref({})
-	const selectRef = ref(null)
-	const tableRef = ref(null)
+	const formData = ref<ApiParams>({})
+	const selectRef = ref<InstanceType<typeof ElSelect> | null>(null)
+	const tableRef = ref<TableInstance | null>(null)
 
 	// 默认属性配置
 	const defaultProps = ref({
@@ -133,12 +151,12 @@
 	})
 
 	// 表格序列号
-	const getIndex = (index) => {
+	const getIndex = (index: number) => {
 		return (pageparm.value.page - 1) * pageparm.value.limit + index + 1
 	}
 
 	// 分页回调
-	const callFather = (parm) => {
+	const callFather = (parm: { page: number; limit: number }) => {
 		formInline.value.page = parm.page
 		formInline.value.limit = parm.limit
 		getData()
@@ -146,13 +164,13 @@
 
 	// 检查默认值
 	const checkDefaultValue = () => {
-		if (props.multiple && defaultValue.value === undefined) {
+		if (props.multiple && !Array.isArray(defaultValue.value)) {
 			defaultValue.value = []
 		}
 	}
 
 	// 表格显示隐藏回调
-	const visibleChange = (visible) => {
+	const visibleChange = (visible: boolean) => {
 		if (visible) {
 			formInline.value.page = 1
 			formData.value = {}
@@ -164,8 +182,9 @@
 
 	// 获取表格数据
 	const getData = async () => {
+		if (!props.apiObj) return
 		loading.value = true
-		const reqData = {
+		const reqData: ApiParams = {
 			[defaultProps.value.page]: formInline.value.page,
 			[defaultProps.value.pageSize]: formInline.value.limit,
 		}
@@ -189,21 +208,25 @@
 			nextTick(() => {
 				if (props.multiple) {
 					checkDefaultValue()
-					defaultValue.value.forEach(row => {
+					const selectedList = Array.isArray(defaultValue.value) ? defaultValue.value : []
+					selectedList.forEach(row => {
 						const setrow = tableData.value.filter(item => 
 							item[defaultProps.value.value] === row[defaultProps.value.value]
 						)
 						if (setrow.length > 0) {
-							tableRef.value.toggleRowSelection(setrow[0], true)
+							tableRef.value?.toggleRowSelection(setrow[0], true)
 						}
 					})
-				} else {
+				} else if (defaultValue.value && !Array.isArray(defaultValue.value)) {
+					const singleVal = defaultValue.value
 					const setrow = tableData.value.filter(item => 
-						item[defaultProps.value.value] === defaultValue.value[defaultProps.value.value]
+						item[defaultProps.value.value] === singleVal[defaultProps.value.value]
 					)
-					tableRef.value.setCurrentRow(setrow[0])
+					if (setrow[0]) {
+						tableRef.value?.setCurrentRow(setrow[0])
+					}
 				}
-				tableRef.value.setScrollTop(0)
+				tableRef.value?.setScrollTop(0)
 			})
 		} catch (error) {
 			loading.value = false
@@ -222,29 +245,33 @@
 	const autoCurrentLabel = () => {
 		nextTick(() => {
 			if (!selectRef.value) return
+			const selectInternal = selectRef.value as unknown as ElSelectInternal
 			if (props.multiple) {
-				selectRef.value.states.selected.forEach(item => {
-					item.currentLabel = item.value[defaultProps.value.label]
+				selectInternal.states.selected.forEach(item => {
+					item.currentLabel = String(item.value[defaultProps.value.label] ?? '')
 				})
+			} else if (defaultValue.value && !Array.isArray(defaultValue.value)) {
+				selectInternal.selectedLabel = String(defaultValue.value[defaultProps.value.label] || '')
 			} else {
-				selectRef.value.selectedLabel = defaultValue.value?.[defaultProps.value.label] || ''
+				selectInternal.selectedLabel = ''
 			}
 		})
 	}
 
 	// 表格勾选事件
-	const select = (rows, row) => {
+	const select = (rows: TableSelectRow[], row: TableSelectRow) => {
 		checkDefaultValue()
+		const selectedList = defaultValue.value as TableSelectRow[]
 		const isSelect = rows.length && rows.indexOf(row) !== -1
 		
 		if (isSelect) {
-			defaultValue.value.push(row)
+			selectedList.push(row)
 		} else {
-			const index = defaultValue.value.findIndex(
+			const index = selectedList.findIndex(
 			item => item[defaultProps.value.value] == row[defaultProps.value.value]
 			)
 			if (index !== -1) {
-				defaultValue.value.splice(index, 1)
+				selectedList.splice(index, 1)
 			}
 		}
 		
@@ -254,29 +281,30 @@
 	}
 
 	// 表格全选事件
-	const selectAll = (rows) => {
+	const selectAll = (rows: TableSelectRow[]) => {
 		checkDefaultValue()
+		const selectedList = defaultValue.value as TableSelectRow[]
 		const isAllSelect = rows.length > 0
 		
 		if (isAllSelect) {
 			rows.forEach(row => {
-				const isHas = defaultValue.value.find(
+				const isHas = selectedList.find(
 					item => item[defaultProps.value.value] == row[defaultProps.value.value]
 				)
 				if (!isHas) {
-					defaultValue.value.push(row)
+					selectedList.push(row)
 				}
 			})
 		} else {
 			tableData.value.forEach(row => {
-				const isHas = defaultValue.value.find(
+				const isHas = selectedList.find(
 					item => item[defaultProps.value.value] == row[defaultProps.value.value]
 				)
 				if (isHas) {
-					const index = defaultValue.value.findIndex(
+					const index = selectedList.findIndex(
 					item => item[defaultProps.value.value] == row[defaultProps.value.value]
 					)
-					defaultValue.value.splice(index, 1)
+					selectedList.splice(index, 1)
 				}
 			})
 		}
@@ -287,12 +315,12 @@
 	}
 
 	// 点击行事件
-	const click = (row) => {
+	const click = (row: TableSelectRow) => {
 		if (props.multiple) {
 			// 处理多选点击行
 		} else {
 			defaultValue.value = row
-			selectRef.value.blur()
+			selectRef.value?.blur()
 			autoCurrentLabel()
 			emit('update:modelValue', defaultValue.value)
 			emit('change', defaultValue.value)
@@ -300,9 +328,11 @@
 	}
 
 	// tags删除后回调
-	const removeTag = (tag) => {
+	const removeTag = (tag: TableSelectRow) => {
 		const row = findRowByKey(tag[defaultProps.value.value])
-		tableRef.value.toggleRowSelection(row, false)
+		if (row) {
+			tableRef.value?.toggleRowSelection(row, false)
+		}
 		emit('update:modelValue', defaultValue.value)
 	}
 
@@ -312,7 +342,7 @@
 	}
 
 	// 关键值查询表格数据行
-	const findRowByKey = (value) => {
+	const findRowByKey = (value: unknown) => {
 		return tableData.value.find(item => item[defaultProps.value.value] === value)
 	}
 
@@ -323,12 +353,12 @@
 
 	// 触发select隐藏
 	const blur = () => {
-		selectRef.value.blur()
+		selectRef.value?.blur()
 	}
 
 	// 触发select显示
 	const focus = () => {
-		selectRef.value.focus()
+		selectRef.value?.focus()
 	}
 
 	// 暴露方法给父组件

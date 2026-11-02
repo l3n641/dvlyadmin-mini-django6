@@ -44,7 +44,7 @@
 				:row-key="rowKey"
 				:key="toggleIndex"
 				ref="lyTable"
-				:height="height === 'auto' ? null : '100%'"
+				:height="height === 'auto' ? undefined : '100%'"
 				:size="config.size"
 				:border="config.border"
 				:stripe="config.stripe"
@@ -84,7 +84,7 @@
 						:sortable="item.sortable"
 						:fixed="item.fixed"
 						:filters="item.filters"
-						:filter-method="remoteFilter || !item.filters ? null : filterHandler"
+						:filter-method="remoteFilter || !item.filters ? undefined : filterHandler"
 						:show-overflow-tooltip="getShowOverflowTooltip(item.showOverflowTooltip)"
 					>
 						<template #default="scope">
@@ -149,8 +149,12 @@
                 <span style="font-weight: bold;font-size: 15px;">全选</span>（勾选需要导出的字段）
             </el-checkbox>
             <div class="checkbox-container">
-                <el-checkbox-group v-model="selectExportItems"  @change="handleCheckedExportChange">
-                    <el-checkbox v-for="item in column" :key="item.prop" :label="item.label" :value="item" class="custom-checkbox">
+                <el-checkbox-group
+                    :model-value="selectExportItems as unknown as (string | number)[]"
+                    @update:model-value="(val) => { selectExportItems = val as unknown as TableColumnItem[] }"
+                    @change="handleCheckedExportChange"
+                >
+                    <el-checkbox v-for="item in column" :key="item.prop" :label="item.label" :value="item as unknown as string" class="custom-checkbox">
                     	{{ item.label }}
                     </el-checkbox>
                 </el-checkbox-group>
@@ -163,40 +167,53 @@
 	</div>
 </template>
 
-<script setup>
-	import { ref, watch, computed, onMounted, onActivated, onDeactivated,nextTick, onUnmounted } from 'vue'
-	import { ElMessage } from 'element-plus'
-	import tableConfig from "./table.js"
+<script setup lang="ts">
+	import { ref, watch, computed, onMounted, onActivated, onDeactivated,nextTick, onUnmounted, type PropType } from 'vue'
+	import { ElMessage, type TableInstance, type TableColumnCtx, type CheckboxValueType, type SummaryMethod } from 'element-plus'
+	import tableConfig, { type TableColumnItem } from "./table"
 	// import ColumnSetting from './columnSetting.vue'
-	import TableActions from './TableActions.vue'
+	import TableActions, { type TableStyleConfig } from './TableActions.vue'
 	import { debounce } from 'lodash-es';
 	import LyDialog from "@/components/dialog/dialog.vue"
 	import lyImportFile from '@/components/lyImportFile.vue'
 	import XEUtils from 'xe-utils'
+	import type { ApiParams, ApiResponse, DownloadFn, ExportFn, Id, ImportFn } from '@/types/api'
+	import type { CrudTreeProps } from '@/types/crud'
+
+	type TableRow = Record<string, unknown>
+	type TableListResponse = ApiResponse<{
+		data?: TableRow[]
+		total?: number
+		summary?: Record<string, string | number>
+		[key: string]: unknown
+	}>
+	type TableApiFn = {
+		bivarianceHack(params?: object): Promise<ApiResponse<unknown>>
+	}['bivarianceHack']
 
 	const props = defineProps({
 		tableName: { type: String, default: "lyTable" },
 		successCode: { type: Number, default: 2000 },
-		apiObj: { type: Function, default: null },//api列表接口
-		apiImportObj: { type: Function, default: null },//api导入接口
-		apiExportObj: { type: Function, default: null },//api导出接口
-		apiTemplateObj: { type: Function, default: null },//api导入模板下载
-		params: { type: Object, default: () => ({}) },
-		data: { type: Array, default: () => [] },
+		apiObj: { type: Function as PropType<TableApiFn | null>, default: null },//api列表接口
+		apiImportObj: { type: Function as PropType<ImportFn | null>, default: null },//api导入接口
+		apiExportObj: { type: Function as PropType<ExportFn | null>, default: null },//api导出接口
+		apiTemplateObj: { type: Function as PropType<DownloadFn | null>, default: null },//api导入模板下载
+		params: { type: Object as PropType<ApiParams>, default: () => ({}) },
+		data: { type: Array as PropType<TableRow[] | object[]>, default: () => [] },
 		height: { type: [String, Number], default: "100%" },
-		size: { type: String, default: "default" },
+		size: { type: String as PropType<'' | 'default' | 'small' | 'large'>, default: "default" },
 		border: { type: Boolean, default: false },
 		stripe: { type: Boolean, default: false },
 		showSelectable: { type: Boolean, default: false },//显示复选框
 		showSequence: { type: Boolean, default: false },//显示索引
 		pageSize: { type: Number, default: tableConfig.pageSize },//显示一页几行数据
-		pageSizes: { type: Array, default: tableConfig.pageSizes },
+		pageSizes: { type: Array as PropType<number[]>, default: tableConfig.pageSizes },
 		rowKey: { type: String, default: "id" },
-		treeProps: { type: Object, default: () => ({children: 'children', hasChildren: 'hasChildren'}) },
+		treeProps: { type: Object as PropType<CrudTreeProps>, default: () => ({children: 'children', hasChildren: 'hasChildren'}) },
 		isTree: { type: Boolean, default: false },//把扁平数据是否转换为树形结构数据。使用XEUtils
 		defaultExpandAll:{ type: Boolean, default: false },
-		summaryMethod: { type: Function, default: null },
-		column: { type: Array, default: () => [] },
+		summaryMethod: { type: Function as PropType<SummaryMethod<TableRow> | undefined>, default: undefined },
+		column: { type: Array as PropType<TableColumnItem[]>, default: () => [] },
 		remoteSort: { type: Boolean, default: false },
 		remoteFilter: { type: Boolean, default: false },
 		remoteSummary: { type: Boolean, default: false },
@@ -219,11 +236,11 @@
 
 	const emit = defineEmits(['dataChange', 'selectionChange'])
 	
-	const lyTableMain = ref(null)
-	const lyTable = ref(null)
+	const lyTableMain = ref<HTMLElement | null>(null)
+	const lyTable = ref<TableInstance | null>(null)
 	const lyColumnSetting = ref(null)
-	let lyTableActionRef = ref(null)
-	let lyImportRef = ref(null)
+	let lyTableActionRef = ref<InstanceType<typeof TableActions> | null>(null)
+	let lyImportRef = ref<InstanceType<typeof lyImportFile> | null>(null)
 
 	// Computed properties
 	const _height = computed(() => Number(props.height) ? `${Number(props.height)}px` : props.height)
@@ -234,19 +251,19 @@
 	const isActivat = ref(true)
 	const emptyText = ref("暂无数据")
 	const toggleIndex = ref(0)
-	const tableData = ref([])
+	const tableData = ref<TableRow[]>([])
 	const total = ref(0)
 	const currentPage = ref(1)
-	const prop = ref(null)
-	const order = ref(null)
+	const prop = ref<string | null>(null)
+	const order = ref<string | null>(null)
 	const loading = ref(false)
 	const tableHeight = ref('100%')
-	const tableParams = ref({ ...props.params })
-	const userColumn = ref([])
+	const tableParams = ref<ApiParams>({ ...props.params })
+	const userColumn = ref<TableColumnItem[]>([])
 	const customColumnShow = ref(false)
-	const summary = ref({})
+	const summary = ref<Record<string, string | number>>({})
 
-	const config = ref({
+	const config = ref<TableStyleConfig>({
 		size: props.size,
 		border: props.border,
 		stripe: props.stripe,
@@ -255,7 +272,7 @@
 
 	// Watchers
 	watch(() => props.data, (newVal) => {
-		tableData.value = newVal
+		tableData.value = newVal as TableRow[]
 		total.value = newVal.length
 	})
 
@@ -273,27 +290,31 @@
 	}, { immediate: true, deep: true })
 
 	// Methods
-	const getNestedValue = (obj, prop) => {
-		const props = prop.split('.')
-		if (props.length === 1) return obj[prop]
+	const getNestedValue = (obj: TableRow, propPath: string): unknown => {
+		const propsArr = propPath.split('.')
+		if (propsArr.length === 1) return obj[propPath]
 		
-		let value = obj
-		for (const p of props) {
-			value = value[p]
+		let value: unknown = obj
+		for (const p of propsArr) {
+			if (value && typeof value === 'object') {
+				value = (value as Record<string, unknown>)[p]
+			} else {
+				value = undefined
+			}
 			if (!value) break
 		}
 		return value
 	}
 
-	const loadingPage = (bools) => {
+	const loadingPage = (bools: boolean) => {
 		loading.value = bools
 	}
 
-	const getTableIndex = ($index) => {
+	const getTableIndex = ($index: number) => {
 		return (currentPage.value - 1) * lyPageSize.value + $index + 1
 	}
 
-	const getShowOverflowTooltip = (flag) => {
+	const getShowOverflowTooltip = (flag?: boolean) => {
 		if (flag === false) return false
 		if (flag === true) return true
 		return true
@@ -309,8 +330,9 @@
 	}
 
 	const getData = async () => {
+		if (!props.apiObj) return
 		loading.value = true
-		const reqData = {
+		const reqData: ApiParams = {
 			[tableConfig.request.page]: currentPage.value,
 			[tableConfig.request.pageSize]: lyPageSize.value,
 			[tableConfig.request.prop]: prop.value,
@@ -325,12 +347,12 @@
 		Object.assign(reqData, tableParams.value)
 
 		try {
-			const res = await props.apiObj(reqData)
+			const res = await props.apiObj(reqData) as TableListResponse
 			if (res.code !== props.successCode) {
 				emptyText.value = res.msg
 			} else {
 				emptyText.value = "暂无数据"
-				let tdata = res.data.data
+				let tdata = res.data.data || []
 				if (props.isTree) {
 					tdata = XEUtils.toArrayTree(tdata, { parentKey: 'parent', strict: false })
 				}
@@ -342,13 +364,14 @@
 				nextTick(() => {
 					if (lyTable.value && props.defaultExpandAll) {
 						tableData.value.forEach(row => {
-							lyTable.value.toggleRowExpansion(row, true); // 强制展开
+							lyTable.value?.toggleRowExpansion(row, true); // 强制展开
 						});
 					}
 				});
 			}
-		} catch (error) {
-			emptyText.value = error.statusText || "请求失败"
+		} catch (error: unknown) {
+			const err = error as { statusText?: string }
+			emptyText.value = err?.statusText || "请求失败"
 		} finally {
 			loading.value = false
 			lyTable.value?.setScrollTop(0)
@@ -359,7 +382,7 @@
 		getData()
 	}
 
-	const pageSizeChange = (size) => {
+	const pageSizeChange = (size: number) => {
 		lyPageSize.value = size
 		getData()
 	}
@@ -369,7 +392,7 @@
 		getData()
 	}
 
-	const updateData = (params, page = 1) => {
+	const updateData = (params?: ApiParams | object, page = 1) => {
 		currentPage.value = page
 		lyTable.value?.clearSelection()
 		Object.assign(tableParams.value, params || {})
@@ -384,22 +407,22 @@
 		getData()
 	}
 
-	const reload = (params, page = 1) => {
+	const reload = (params?: ApiParams | object, page = 1) => {
 		currentPage.value = page
-		tableParams.value = params || {}
+		tableParams.value = { ...(params || {}) } as ApiParams
 		lyTable.value?.clearSelection()
 		lyTable.value?.clearSort()
 		lyTable.value?.clearFilter()
 		getData()
 	}
 
-	const columnSettingChange = (userCol) => {
+	const columnSettingChange = (userCol: TableColumnItem[]) => {
 		userColumn.value = userCol
 		toggleIndex.value += 1
 	}
 
-	const columnSettingSave = async (userCol) => {
-		let settingref = lyTableActionRef.value.lyColumnSetting
+	const columnSettingSave = async (userCol: TableColumnItem[]) => {
+		let settingref = lyTableActionRef.value?.lyColumnSetting
 		if (!settingref) return
 		
 		settingref.isSave = true
@@ -414,7 +437,7 @@
 	}
 
 	const columnSettingBack = async () => {
-		let settingref = lyTableActionRef.value.lyColumnSetting
+		let settingref = lyTableActionRef.value?.lyColumnSetting
 		if (!settingref) return
 		
 		settingref.isSave = true
@@ -429,7 +452,7 @@
 		}
 	}
 
-	const sortChange = (obj) => {
+	const sortChange = (obj: { column: unknown; prop: string; order: string | null }) => {
 		if (!props.remoteSort) return
 		
 		if (obj.column && obj.prop) {
@@ -442,40 +465,40 @@
 		getData()
 	}
 
-	const filterHandler = (value, row, column) => {
+	const filterHandler = (value: string, row: TableRow, column: TableColumnCtx<TableRow>) => {
 		const property = column.property
 		return row[property] === value
 	}
 
-	const filterChange = (filters) => {
+	const filterChange = (filters: Record<string, string[]>) => {
 		if (!props.remoteFilter) return
 		
-		const newFilters = {}
+		const newFilters: Record<string, string> = {}
 		Object.keys(filters).forEach(key => {
 			newFilters[key] = filters[key].join(',')
 		})
 		updateData(newFilters)
 	}
     
-	let selected_ids = ref([])
-	const handleSelectionChange = (selection) => {
+	let selected_ids = ref<Id[]>([])
+	const handleSelectionChange = (selection: TableRow[]) => {
 		selected_ids.value = []
 		if(selection && selection.length>0){
-			selected_ids.value = selection.map(item => item.id)
+			selected_ids.value = selection.map(item => item.id as Id)
 		}
 		emit('selectionChange', selection)
 	}
 
-	const remoteSummaryMethod = (param) => {
+	const remoteSummaryMethod = (param: { columns: TableColumnCtx<TableRow>[]; data: TableRow[] }) => {
 		const { columns } = param
-		const sums = []
+		const sums: string[] = []
 		columns.forEach((column, index) => {
 			if (index === 0) {
 				sums[index] = '合计'
 				return
 			}
 			const values = summary.value[column.property]
-			sums[index] = values || ''
+			sums[index] = values !== undefined && values !== null ? String(values) : ''
 		})
 		return sums
 	}
@@ -484,15 +507,15 @@
 		lyTable.value?.doLayout()
 	}
 
-	const unshiftRow = (row) => {
+	const unshiftRow = (row: TableRow) => {
 		tableData.value.unshift(row)
 	}
 
-	const pushRow = (row) => {
+	const pushRow = (row: TableRow) => {
 		tableData.value.push(row)
 	}
 
-	const updateKey = (row, rowKey = props.rowKey) => {
+	const updateKey = (row: TableRow, rowKey = props.rowKey) => {
 		tableData.value
 			.filter(item => item[rowKey] === row[rowKey])
 			.forEach(item => {
@@ -500,19 +523,19 @@
 			})
 	}
 
-	const updateIndex = (row, index) => {
+	const updateIndex = (row: TableRow, index: number) => {
 		if (index >= 0 && index < tableData.value.length) {
 			Object.assign(tableData.value[index], row)
 		}
 	}
 
-	const removeIndex = (index) => {
+	const removeIndex = (index: number) => {
 		if (index >= 0 && index < tableData.value.length) {
 			tableData.value.splice(index, 1)
 		}
 	}
 
-	const removeIndexes = (indexes = []) => {
+	const removeIndexes = (indexes: number[] = []) => {
 		indexes
 			.filter(index => index >= 0 && index < tableData.value.length)
 			.sort((a, b) => b - a) // Remove from end to beginning to avoid index issues
@@ -521,14 +544,14 @@
 			})
 	}
 
-	const removeKey = (key, rowKey = props.rowKey) => {
+	const removeKey = (key: Id, rowKey = props.rowKey) => {
 		const index = tableData.value.findIndex(item => item[rowKey] === key)
 		if (index !== -1) {
 			tableData.value.splice(index, 1)
 		}
 	}
 
-	const removeKeys = (keys = [], rowKey = props.rowKey) => {
+	const removeKeys = (keys: Id[] = [], rowKey = props.rowKey) => {
 		const indexes = keys
 			.map(key => tableData.value.findIndex(item => item[rowKey] === key))
 			.filter(index => index !== -1)
@@ -550,19 +573,19 @@
 
 	// Native table methods
 	const clearSelection = () => lyTable.value?.clearSelection()
-	const toggleRowSelection = (row, selected) => lyTable.value?.toggleRowSelection(row, selected)
+	const toggleRowSelection = (row: TableRow, selected?: boolean) => lyTable.value?.toggleRowSelection(row, selected)
 	const toggleAllSelection = () => lyTable.value?.toggleAllSelection()
-	const toggleRowExpansion = (row, expanded) => lyTable.value?.toggleRowExpansion(row, expanded)
-	const setCurrentRow = (row) => lyTable.value?.setCurrentRow(row)
+	const toggleRowExpansion = (row: TableRow, expanded?: boolean) => lyTable.value?.toggleRowExpansion(row, expanded)
+	const setCurrentRow = (row: TableRow) => lyTable.value?.setCurrentRow(row)
 	const clearSort = () => lyTable.value?.clearSort()
-	const clearFilter = (columnKey) => lyTable.value?.clearFilter(columnKey)
+	const clearFilter = (columnKey?: string[]) => lyTable.value?.clearFilter(columnKey)
 	const doLayout = () => lyTable.value?.doLayout()
-	const sort = (prop, order) => lyTable.value?.sort(prop, order)
+	const sort = (propName: string, orderVal: string) => lyTable.value?.sort(propName, orderVal)
 
 	let dialogExportVisible = ref(false)
 	let diaExportCheckAll = ref(true)
 	let isIndeterminate = ref(true)
-	let selectExportItems = ref([])
+	let selectExportItems = ref<TableColumnItem[]>([])
 	let loadingSubmitSave = ref(false)
 	function handleExportDialogClose(){
 		dialogExportVisible.value = false
@@ -571,13 +594,13 @@
 		loadingSubmitSave.value = false
 	}
 
-	function handleCheckedExportChange(val){
+	function handleCheckedExportChange(val: CheckboxValueType[]){
 		const checkedCount = val.length
         diaExportCheckAll.value = checkedCount === props.column.length
         isIndeterminate.value = checkedCount > 0 && checkedCount < props.column.length
 	}
 
-	function handleExportCheckAllChange(val){
+	function handleExportCheckAllChange(val: CheckboxValueType){
 		if(val){
             selectExportItems.value = []
             selectExportItems.value = props.column
@@ -606,7 +629,7 @@
 		}
 		try {
 			// 构建导出字段映射
-			let export_fields = {}
+			let export_fields: Record<string, string> = {}
 			selectExportItems.value.forEach(item => {
 				let fieldname = item.prop
 				if(item?.exportField){
@@ -615,18 +638,19 @@
 				export_fields[fieldname] =  item.label
 			})
 			//数据过滤
-			let reqData = {}
+			let reqData: ApiParams = {}
 
 			Object.assign(reqData, tableParams.value)
 			//勾选的数据id数组
 			const res = await props.apiExportObj(reqData,{export_fields:export_fields,selected_ids:selected_ids.value})
-			if (res?.code && res.code !== props.successCode) {
-				ElMessage.warning(res.msg)
+			const resWithCode = res as unknown as { code?: number; msg?: string }
+			if (resWithCode?.code && resWithCode.code !== props.successCode) {
+				ElMessage.warning(resWithCode.msg)
 				return
 			}
 
 			let fileName = new Date().getTime() +".xlsx"
-			let dispositionStr = res.headers["content-disposition"];
+			let dispositionStr = res.headers["content-disposition"] as string | undefined;
 			if (dispositionStr == null || dispositionStr === "") {
 
 			}else{
@@ -649,19 +673,20 @@
             window.URL.revokeObjectURL(url);  //释放blob对象
 			ElMessage.success('导出成功')
 			handleExportDialogClose()
-		} catch (error) {
-			ElMessage.error('导出失败: ' + (error.response?.data?.error || error.message))
+		} catch (error: unknown) {
+			const err = error as { response?: { data?: { error?: string } }; message?: string }
+			ElMessage.error('导出失败: ' + (err.response?.data?.error || err.message))
 		}
 
 	}
 
 	function handleImport(){
 		nextTick(()=>{
-			lyImportRef.value.open()
+			lyImportRef.value?.open()
 		})
 	}
 
-    function handleImportSuccess(res, close){
+    function handleImportSuccess(_res: ApiResponse, close: () => void){
 		ElMessage.success("导入成功")
 		refreshData()
         close()
@@ -673,7 +698,7 @@
 		if (props.apiObj) {
 			getData()
 		} else if (props.data && props.data.length) {
-			tableData.value = props.data
+			tableData.value = props.data as TableRow[]
 			total.value = props.data.length
 		}
 		window.addEventListener('resize', handleResize);

@@ -31,18 +31,24 @@
     </ly-dialog>
 </template>
 
-<script setup>
+<script setup lang="ts">
     import { ref, onMounted } from 'vue'
     import lyDialog from "@/components/dialog/dialog.vue"
-    import {deepClone,isEmpty} from "@/utils/util.js"
-    import { ElMessage, ElMessageBox } from 'element-plus'
-    import Api from "@/api/api.js"
+    import {deepClone,isEmpty} from "@/utils/util"
+    import { ElMessage } from 'element-plus'
+    import type { FormInstance, FormRules } from 'element-plus'
+    import Api from "@/api/api"
     import XEUtils from "xe-utils";
+    import type { PageData } from '@/types/api'
+    import type { DataScopeConfig, SysDept } from '@/types/system'
 
-    const emits = defineEmits(['refreshData', 'closed'])
+    const emits = defineEmits<{
+        refreshData: [data: DataScopeConfig]
+        closed: []
+    }>()
 
-    let mode = ref("now")
-    const titleMap = {
+    let mode = ref<'now' | 'add' | 'edit' | 'detail'>("now")
+    const titleMap: Record<'now' | 'add' | 'edit' | 'detail', string> = {
         now:'数据权限配置',
         add: '新增',
         edit: '编辑',
@@ -50,17 +56,17 @@
     }
     let visible = ref(false)
     let isSaveing = ref(false)
-    let dialogForm = ref(null)
-    let deptData = ref([])
+    let dialogForm = ref<FormInstance | null>(null)
+    let deptData = ref<(SysDept & { disabled: boolean })[]>([])
 
     const fetchDeptData = async () => {
         try {
-            const res = await Api.apiSystemDept({ page: 1, limit: 9999 })
+            const res = await Api.apiSystemDept<PageData<SysDept>>({ page: 1, limit: 9999 })
             // 处理部门数据为树形结构
             deptData.value = XEUtils.toArrayTree(
             res.data.data.map(item => ({ ...item, disabled: false })),
             { parentKey: 'parent', strict: false }
-            )
+            ) as (SysDept & { disabled: boolean })[]
         } catch (error) {
             ElMessage.error('获取部门数据失败')
         }
@@ -82,30 +88,30 @@
     };
     
     // 表单数据
-    let formData = ref({
+    let formData = ref<DataScopeConfig>({
         data_scope: 5,
         dept: [],
     })
 
-    const dataScopeSelectChange = (value) => {
+    const dataScopeSelectChange = (value: number) => {
         if (value !== 3) {
             formData.value.dept = []
         }
     }
     
     // 验证规则
-    let rules = {
+    let rules: FormRules = {
         data_scope: [
             {required: true, message: '请选择数据权限', trigger: 'change'}
         ],
     }
     
     // 方法
-    const handleOpen = (item = null) => {
+    const handleOpen = (item: Partial<DataScopeConfig> | null = null) => {
         visible.value = true
         fetchDeptData()
         if(item){
-            formData.value = deepClone(item)
+            formData.value = deepClone(item) as DataScopeConfig
             if(isEmpty(formData.value.data_scope)){
                 formData.value.data_scope = 5
             }
@@ -113,7 +119,7 @@
     }
     
     const submit = () => {
-        dialogForm.value.validate(async (valid) => {
+        dialogForm.value?.validate(async (valid: boolean) => {
             if (valid) {
                 emits('refreshData',formData.value)
                 visible.value = false

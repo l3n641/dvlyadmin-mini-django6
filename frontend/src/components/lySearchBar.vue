@@ -59,8 +59,9 @@
     </div>
 </template>
 
-<script setup>
+<script setup lang="ts">
     import { ref, onMounted, onUnmounted, nextTick,computed } from 'vue'
+    import type { FormInstance } from 'element-plus'
     import { ArrowDown } from '@element-plus/icons-vue'
 
     const props = defineProps({
@@ -72,7 +73,7 @@
 
     const emit = defineEmits(['search', 'reset'])
 
-    const formRef = ref(null)
+    const formRef = ref<FormInstance | null>(null)
     const isCollapsed = ref(true)
     const hasOverflow = ref(false)
 
@@ -85,9 +86,9 @@
     const checkOverflow = () => {
         nextTick(() => {
             setTimeout(() => {
-            if (formRef.value?.$el) {
-                const container = formRef.value.$el
-                const itemsContainer = container.querySelector('.search-items-container')
+            const container = formRef.value?.$el as HTMLElement | undefined
+            if (container) {
+                const itemsContainer = container.querySelector<HTMLElement>('.search-items-container')
                 if (itemsContainer) {
                     // 强制重排
                     void itemsContainer.offsetHeight

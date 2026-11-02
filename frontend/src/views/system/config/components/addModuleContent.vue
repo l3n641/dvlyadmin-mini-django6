@@ -62,10 +62,10 @@
             <el-form-item 
             label="选项字典" 
             prop="data_options" 
-            v-if="[5, 6].includes(formData.form_item_type)"
+            v-if="formData.form_item_type != null && [5, 6].includes(formData.form_item_type)"
             >
                 <el-input 
-                    v-model="formData.data_options" 
+                    v-model="dataOptionsInput" 
                     type="textarea" 
                     :rows="2" 
                     placeholder="请输入如[{'label':'启用','value':'1'},{'label':'禁用','value':'0'}]" 
@@ -75,7 +75,7 @@
             <!-- 校验规则 (隐藏) -->
             <el-form-item label="校验规则" v-show="false">
                 <el-select 
-                    v-model="formData.rule" 
+                    v-model="ruleInput" 
                     multiple 
                     placeholder="请选择(可多选)" 
                     clearable 
@@ -114,36 +114,64 @@
     </div>
 </template>
 
-<script setup>
-    import { ref } from 'vue'
+<script setup lang="ts">
+    import { ref, computed } from 'vue'
     import { ElMessage } from 'element-plus'
+    import type { FormInstance, FormRules } from 'element-plus'
     import Api from "@/api/api"
     import LyDialog from "@/components/dialog/dialog.vue"
-    import { deepClone } from '@/utils/util.js'
+    import { deepClone } from '@/utils/util'
+    import type { Id, PageData } from '@/types/api'
+    import type { SysConfigItem } from '@/types/system'
 
     // 定义组件发射的事件
-    const emit = defineEmits(['refreshData'])
+    const emit = defineEmits<{
+        refreshData: [item?: SysConfigItem]
+    }>()
 
     const dialogVisible = ref(false)
     const loadingSave = ref(false)
     const loadingTitle = ref('')
-    const formRef = ref(null)
+    const formRef = ref<FormInstance | null>(null)
+
+    interface ConfigContentForm {
+        id?: Id
+        parent?: Id
+        title?: string
+        key?: string
+        form_item_type?: number
+        rule?: string[]
+        placeholder?: string | null
+        data_options?: string
+        tip?: string | null
+        sort: number
+    }
 
     // 表单数据
-    const formData = ref({
-        parent: null,
-        title: null,
-        key: null,
-        form_item_type: null,
-        rule: null,
+    const formData = ref<ConfigContentForm>({
+        parent: undefined,
+        title: undefined,
+        key: undefined,
+        form_item_type: undefined,
+        rule: undefined,
         placeholder: null,
-        data_options: null,
+        data_options: undefined,
         tip: null,
         sort: 0
     })
 
+    const dataOptionsInput = computed({
+        get: () => formData.value.data_options ?? '',
+        set: (val: string) => { formData.value.data_options = val }
+    })
+
+    const ruleInput = computed({
+        get: () => formData.value.rule ?? [],
+        set: (val: string[]) => { formData.value.rule = val }
+    })
+
     // 表单验证规则
-    const rules = {
+    const rules: FormRules = {
         title: [
             { required: true, message: '请输入分组名称', trigger: 'blur' }
         ],
@@ -156,7 +184,7 @@
     }
 
     // 分组列表
-    const groupList = ref([])
+    const groupList = ref<SysConfigItem[]>([])
 
     // 校验规则选项
     const ruleOptions = ref([
@@ -218,13 +246,13 @@
         loadingSave.value = false
         // 重置表单数据
         formData.value = {
-            parent: null,
-            title: null,
-            key: null,
-            form_item_type: null,
-            rule: null,
+            parent: undefined,
+            title: undefined,
+            key: undefined,
+            form_item_type: undefined,
+            rule: undefined,
             placeholder: null,
-            data_options: null,
+            data_options: undefined,
             tip: null,
             sort: 0
         }
@@ -235,7 +263,7 @@
      */
     const getGroups = async () => {
         try {
-            const res = await Api.platformsettingsSysconfig({ limit: 999, parent__isnull: true })
+            const res = await Api.platformsettingsSysconfig<PageData<SysConfigItem>>({ limit: 999, parent__isnull: true })
             if (res.code === 2000) {
                 groupList.value = res.data.data
             }
@@ -256,12 +284,12 @@
      * @param {Object} item - 编辑时的数据对象
      * @param {String} flag - 对话框标题
      */
-    const addModuleFn = (item, flag) => {
+    const addModuleFn = (item: SysConfigItem | null, flag: string) => {
         loadingTitle.value = flag
         dialogVisible.value = true
         // 如果是编辑模式，填充表单数据
         if (item) {
-            formData.value = deepClone(item)
+            formData.value = deepClone(item) as unknown as ConfigContentForm
         }
         getData()
     }
@@ -272,7 +300,7 @@
     const submitForm = async () => {
         try {
             // 验证表单
-            const valid = await formRef.value.validate()
+            const valid = await formRef.value?.validate()
             if (!valid) return
             
             loadingSave.value = true

@@ -95,33 +95,37 @@
 	</div>
 </template>
 
-<script setup name="sysDictionary">
-	import { ref, computed, onMounted, onUnmounted, nextTick,watch } from 'vue'
+<script setup lang="ts" name="sysDictionary">
+	import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
 	import { fullScreen } from '@/utils/util'
-	import { useRoute } from 'vue-router'
 	import { useWindowSize } from '@vueuse/core'
-	import { Search, Edit, Delete, Plus} from '@element-plus/icons-vue'
+	import { Search, Edit, Delete, Plus } from '@element-plus/icons-vue'
 	import SysDicModule from './components/sysDicModule.vue'
-	import SysDicListModule  from './components/sysDicListModule.vue'
+	import SysDicListModule from './components/sysDicListModule.vue'
 	import Api from '@/api/api'
-	import {ElMessage,ElMessageBox} from 'element-plus'
+	import { ElMessage, ElMessageBox } from 'element-plus'
+	import type { TableInstance, TreeInstance } from 'element-plus'
+	import type Node from 'element-plus/es/components/tree/src/model/node'
+	import type { Id, PageData } from '@/types/api'
+	import type { SysDictionary } from '@/types/system'
 
-	const route = useRoute()
+	type WebkitDocument = Document & { webkitIsFullScreen?: boolean }
+
 	const { width: windowWidth } = useWindowSize()
 
 	// 响应式变量
-	const treeRef = ref(null)
-	const tableRef = ref(null)
-	const categoryDialog = ref(null)
-	const itemDialog = ref(null)
+	const treeRef = ref<TreeInstance | null>(null)
+	const tableRef = ref<TableInstance | null>(null)
+	const categoryDialog = ref<InstanceType<typeof SysDicModule> | null>(null)
+	const itemDialog = ref<InstanceType<typeof SysDicListModule> | null>(null)
 	const isFullScreen = ref(false)
 	const filterText = ref('')
 	const treeLoading = ref(false)
 	const tableLoading = ref(false)
-	const dictionaryTree = ref([])
-	const tableData = ref([])
-	const selectedDictionary = ref(null)
-	const selectedItems = ref([])
+	const dictionaryTree = ref<SysDictionary[]>([])
+	const tableData = ref<SysDictionary[]>([])
+	const selectedDictionary = ref<SysDictionary | null>(null)
+	const selectedItems = ref<SysDictionary[]>([])
 	const showTable = ref(false)
 	let isDialogItemVisible = ref(false)
 	let isDialogCategoryVisible = ref(false)
@@ -137,7 +141,7 @@
 
 	// 监听搜索词变化
 	watch(filterText, (val) => {
-		treeRef.value.filter(val)
+		treeRef.value?.filter(val)
 	})
 
 	// 生命周期钩子
@@ -155,12 +159,12 @@
 	})
 
 	// 方法
-	const filterNode = (value, data) => {
+	const filterNode = (value: string, data: Record<string, unknown>) => {
 	if (!value) return true
 		const searchText = value.toLowerCase()
 		return (
-			data.label.toLowerCase().includes(searchText) ||
-			(data.value && data.value.toString().toLowerCase().includes(searchText))
+			String(data.label || '').toLowerCase().includes(searchText) ||
+			(Boolean(data.value) && String(data.value).toLowerCase().includes(searchText))
 		)
 	}
 
@@ -168,7 +172,7 @@
 	const fetchDictionaryTree = async () => {
 		try {
 			treeLoading.value = true
-			const res = await Api.systemDictionary({
+			const res = await Api.systemDictionary<PageData<SysDictionary>>({
 				parent_isnull: true,
 				page: 1,
 				limit: 999
@@ -179,7 +183,7 @@
 				// 默认选中第一个节点
 				if (dictionaryTree.value.length > 0) {
 					nextTick(() => {
-						treeRef.value.setCurrentKey(dictionaryTree.value[0].id)
+						treeRef.value?.setCurrentKey(dictionaryTree.value[0].id)
 						handleNodeClick(dictionaryTree.value[0])
 					})
 				}
@@ -192,12 +196,12 @@
 	}
 
 	// 获取字典项数据
-	const fetchDictionaryItems = async (parentId) => {
+	const fetchDictionaryItems = async (parentId?: Id | null) => {
 		if (!parentId) return
 		
 		try {
 			tableLoading.value = true
-			const res = await Api.systemDictionary({
+			const res = await Api.systemDictionary<PageData<SysDictionary>>({
 				parent: parentId,
 				page: 1,
 				limit: 999
@@ -217,7 +221,7 @@
 	}
 
 	// 树节点点击事件
-	const handleNodeClick = (data) => {
+	const handleNodeClick = (data: SysDictionary) => {
 		selectedDictionary.value = data
 		fetchDictionaryItems(data.id)
 		if (isMobile.value) {
@@ -229,21 +233,21 @@
 	const addDictionary = () => {
 		isDialogCategoryVisible.value = true
 		nextTick(()=>{
-			categoryDialog.value.addModuleFn(null,'新增')
+			categoryDialog.value?.addModuleFn(null,'新增')
 		})
 		
 	}
 
 	// 编辑字典分类
-	const editDictionary = (data) => {
+	const editDictionary = (data: SysDictionary) => {
 		isDialogCategoryVisible.value = true
 		nextTick(()=>{
-			categoryDialog.value.addModuleFn(data,'编辑')
+			categoryDialog.value?.addModuleFn(data,'编辑')
 		})
 	}
 
 	// 删除字典分类
-	const deleteDictionary = async (node, data) => {
+	const deleteDictionary = async (node: Node, data: SysDictionary) => {
 		try {
 			await ElMessageBox.confirm(
 				`确认删除字典分类"${data.label}"?`,
@@ -259,14 +263,14 @@
 			if (res.code === 2000) {
 				ElMessage.success(res.msg)
 				const parent = node.parent
-				const children = parent.data.children || parent.data
+				const children = (parent.data.children || parent.data) as SysDictionary[]
 				const index = children.findIndex(d => d.id === data.id)
 				children.splice(index, 1)
 				
 				// 如果删除的是当前选中节点，则选中第一个节点
 				if (selectedDictionary.value?.id === data.id) {
 					if (dictionaryTree.value.length > 0) {
-						treeRef.value.setCurrentKey(dictionaryTree.value[0].id)
+						treeRef.value?.setCurrentKey(dictionaryTree.value[0].id)
 						handleNodeClick(dictionaryTree.value[0])
 					} else {
 						selectedDictionary.value = null
@@ -287,22 +291,25 @@
 	const addDictionaryItem = () => {
 		if (!selectedDictionary.value) return
 		isDialogItemVisible.value = true
+		const parentId = selectedDictionary.value.id
 		nextTick(()=>{
-			itemDialog.value.addModuleFn(null,'新增',selectedDictionary.value.id)
+			itemDialog.value?.addModuleFn(null,'新增',parentId)
 		})
 		
 	}
 
 	// 编辑字典项
-	const editDictionaryItem = (row) => {
+	const editDictionaryItem = (row: SysDictionary) => {
+		if (!selectedDictionary.value) return
 		isDialogItemVisible.value = true
+		const parentId = selectedDictionary.value.id
 		nextTick(()=>{
-			itemDialog.value.addModuleFn(row,'编辑',selectedDictionary.value.id)
+			itemDialog.value?.addModuleFn(row,'编辑',parentId)
 		})
 	}
 
 	// 删除字典项
-	const deleteDictionaryItem = async (row) => {
+	const deleteDictionaryItem = async (row: SysDictionary) => {
 		try {
 			const res = await Api.systemDictionaryDelete({ id: row.id })
 				if (res.code === 2000) {
@@ -357,7 +364,7 @@
 	}
 
 	// 切换状态
-	const toggleStatus = async (row) => {
+	const toggleStatus = async (row: SysDictionary) => {
 		try {
 			row.loading = true
 			const res = await Api.systemDictionarySetStatus({
@@ -381,24 +388,26 @@
 	}
 
 	// 表格选择变化
-	const handleSelectionChange = (selection) => {
+	const handleSelectionChange = (selection: SysDictionary[]) => {
 		selectedItems.value = selection
 	}
 
 	// 切换全屏：原生 Fullscreen API（fixed+z-index 模拟会被 header 的层叠上下文压住）
-	const containerRef = ref(null)
+	const containerRef = ref<HTMLElement | null>(null)
 	const toggleFullScreen = () => {
-		fullScreen(containerRef.value)
+		if (containerRef.value) {
+			fullScreen(containerRef.value)
+		}
 		// API 被拒/不可用（部分 WebView、iframe）时降级为 fixed 模拟
 		setTimeout(() => {
-			if (!document.fullscreenElement && !document.webkitIsFullScreen) {
+			if (!document.fullscreenElement && !(document as WebkitDocument).webkitIsFullScreen) {
 				isFullScreen.value = !isFullScreen.value
 			}
 		}, 80)
 	}
 	// 全屏状态以浏览器实际状态为准，Esc 退出时自动同步
 	const onFullscreenChange = () => {
-		isFullScreen.value = !!(document.fullscreenElement || document.webkitIsFullScreen)
+		isFullScreen.value = !!(document.fullscreenElement || (document as WebkitDocument).webkitIsFullScreen)
 	}
 </script>
 

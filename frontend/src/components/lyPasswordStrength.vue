@@ -7,7 +7,7 @@
 	</div>
 </template>
 
-<script>
+<script lang="ts">
 	export default {
 		props: {
 			modelValue: { type: String, default: "" },
@@ -26,7 +26,7 @@
 			this.strength(this.modelValue)
 		},
 		methods: {
-			strength(v){
+			strength(v: string){
 				var _level = 0
 				//长度
 				var has_length = v.length >= 6

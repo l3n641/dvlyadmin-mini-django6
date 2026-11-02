@@ -52,8 +52,8 @@
     </div>
 </template>
   
-<script setup>
-    import { ref,watch,onMounted,computed } from 'vue';
+<script setup lang="ts">
+    import { ref,watch,onMounted,computed,type PropType } from 'vue';
     import { useSiteThemeStore } from "@/store/siteTheme";
     import 'element-plus/es/components/dialog/style/css'
     const emits = defineEmits(['closed','onChangeFullScreen'])
@@ -116,7 +116,7 @@
             type: Number,
             default: 20,
         },
-        beforeClose:Function// 关闭回调函数
+        beforeClose: Function as PropType<(done: (cancel?: boolean) => void) => void>// 关闭回调函数
     });
 
     let ismobile = computed(() => {

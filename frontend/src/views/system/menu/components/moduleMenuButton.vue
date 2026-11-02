@@ -17,24 +17,29 @@
     </div>
 </template>
 
-<script setup>
+<script setup lang="ts">
     import { ref } from 'vue';
     import Api from "@/api/api";
     import LyDialog from "@/components/dialog/dialog.vue";
     import { ElMessage } from 'element-plus'
+    import type { FormInstance, FormRules } from 'element-plus'
     import { deepClone } from "@/utils/util"
+    import type { MenuButton } from '@/types/system'
 
-    const emits = defineEmits(['refreshData','closed'])
+    const emits = defineEmits<{
+        refreshData: []
+        closed: []
+    }>()
 
     let dialogVisible = ref(false)
     let loadingSave = ref(false)
     let loadingTitle = ref('')
-    let formData = ref({
+    let formData = ref<Partial<MenuButton>>({
         name:'',
         value:''
     })
 
-    let rules = ref({
+    let rules = ref<FormRules>({
         name: [
             {required: true, message: '请输入按钮名称',trigger: 'blur'}
         ],
@@ -47,7 +52,7 @@
         emits('closed')
     }
 
-    function handleOpen(item,flag) {
+    function handleOpen(item: MenuButton | null, flag: string) {
         loadingTitle.value=flag
         dialogVisible.value=true
         if(item){
@@ -55,9 +60,9 @@
         }
     }
 
-    let rulesForm = ref(null)
+    let rulesForm = ref<FormInstance | null>(null)
     function submitData() {
-        rulesForm.value.validate(obj=>{
+        rulesForm.value?.validate((obj: boolean) => {
             if(obj) {
                 loadingSave.value=true
                 let param = {

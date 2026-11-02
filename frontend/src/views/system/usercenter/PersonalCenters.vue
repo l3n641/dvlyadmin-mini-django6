@@ -128,15 +128,26 @@
   </div>
 </template>
 
-<script setup>
+<script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { Edit } from '@element-plus/icons-vue'
 
 const router = useRouter()
 
+interface SimpleUserInfo {
+  avatar: string
+  nickname: string
+  realName: string
+  gender: string
+  phone: string
+  email: string
+  department: string
+  role: string
+}
+
 // 用户信息
-const userInfo = ref({
+const userInfo = ref<SimpleUserInfo>({
   avatar: 'https://cube.elemecdn.com/0/88/03b0d39583f48206768a7534e55bcpng.png',
   nickname: '管理员',
   realName: '张三',
@@ -148,7 +159,7 @@ const userInfo = ref({
 })
 
 const editing = ref(false)
-const originalInfo = ref({})
+const originalInfo = ref<Partial<SimpleUserInfo>>({})
 
 // 消息通知
 const messages = ref([
@@ -189,7 +200,7 @@ const passwordForm = ref({
 })
 
 // 密码验证规则
-const validatePassword = (rule, value, callback) => {
+const validatePassword = (_rule: unknown, value: string, callback: (err?: Error) => void) => {
   if (!value) {
     callback(new Error('请输入密码'))
   } else if (value.length < 8) {
@@ -199,7 +210,7 @@ const validatePassword = (rule, value, callback) => {
   }
 }
 
-const validateConfirmPassword = (rule, value, callback) => {
+const validateConfirmPassword = (_rule: unknown, value: string, callback: (err?: Error) => void) => {
   if (value !== passwordForm.value.newPassword) {
     callback(new Error('两次输入密码不一致'))
   } else {
@@ -250,7 +261,7 @@ const gotoMessageList = () => {
   router.push('/message/list')
 }
 
-const handlePageChange = (page) => {
+const handlePageChange = (page: number) => {
   // 获取对应页面的日志数据
   console.log('切换到第', page, '页')
 }
@@ -267,7 +278,7 @@ const startEditing = () => {
 
 const cancelEditing = () => {
   editing.value = false
-  userInfo.value = {...originalInfo.value}
+  userInfo.value = {...userInfo.value, ...originalInfo.value}
 }
 
 const saveInfo = () => {
@@ -276,7 +287,7 @@ const saveInfo = () => {
   console.log('保存用户信息', userInfo.value)
 }
 
-const handleAvatarSuccess = (response) => {
+const handleAvatarSuccess = (response: { url: string }) => {
   userInfo.value.avatar = response.url
 }
 

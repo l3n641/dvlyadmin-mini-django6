@@ -90,7 +90,7 @@
 	</el-form>
 </template>
 
-<script setup>
+<script setup lang="ts">
 	import {ref, onMounted, reactive, watch, computed} from 'vue'
     import {useSiteThemeStore} from "@/store/siteTheme";
 	import { useI18n } from 'vue-i18n'
@@ -111,14 +111,14 @@
     }
 
     function setPagingLayout() {
-        siteThemeStore.setPagingLayout(pagingLayout.value)
+        siteThemeStore.setPagingLayout(pagingLayout.value || '')
     }
 
     function setFrameLayout(){
         siteThemeStore.setFrameLayout(frameLayout.value)
     }
 
-    function handleSetLayout(val){
+    function handleSetLayout(val: string){
         frameLayout.value = val
         siteThemeStore.setFrameLayout(frameLayout.value)
     }
@@ -136,7 +136,7 @@
     let language = ref(siteThemeStore.language || 'zh-cn')
 
     //设置语言
-    function changeLang(val){
+    function changeLang(val: string){
         siteThemeStore.setLanguage(val)
     }
 
@@ -151,30 +151,36 @@
 
     let layout = ref(siteThemeStore.programLayout)
 
-    function changeLayout(val) {
+    function changeLayout(val: string) {
         siteThemeStore.setProgramLayout(val)
     }
 
     let size = ref(siteThemeStore.elementSize)
     //设置组件大小
-    function changeSize(val) {
+    function changeSize(val: 'default' | 'small' | 'large') {
         siteThemeStore.setElementSize(val)
     }
 
     //设置头部颜色
     let menuHeaderColor01 = ref(siteThemeStore.menuHeaderColor01)
-    function changeMenuHeaderColor01(val) {
-        siteThemeStore.setMenuHeaderColor01(val)
+    function changeMenuHeaderColor01(val: string | null) {
+        if (val !== null) {
+            siteThemeStore.setMenuHeaderColor01(val)
+        }
     }
     //设置菜单颜色
     let menuHeaderColor02 = ref(siteThemeStore.menuHeaderColor02)
-    function changeMenuHeaderColor02(val) {
-        siteThemeStore.setMenuHeaderColor02(val)
+    function changeMenuHeaderColor02(val: string | null) {
+        if (val !== null) {
+            siteThemeStore.setMenuHeaderColor02(val)
+        }
     }
     //设置菜单宽度
-    let menuWidth = ref(parseInt(siteThemeStore.menuWidth))
-    function changeMenuWidth(val) {
-        siteThemeStore.setMenuWidth(val)
+    let menuWidth = ref(parseInt(String(siteThemeStore.menuWidth)))
+    function changeMenuWidth(val: number | undefined) {
+        if (val !== undefined) {
+            siteThemeStore.setMenuWidth(val)
+        }
     }
 </script>
 

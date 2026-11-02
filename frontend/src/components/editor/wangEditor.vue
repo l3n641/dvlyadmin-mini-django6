@@ -21,7 +21,7 @@
     </div>
 </template>
 
-<script setup>
+<script setup lang="ts">
     import { ref, shallowRef, onBeforeUnmount,watch, nextTick } from 'vue'
     import { Editor, Toolbar } from '@wangeditor/editor-for-vue'
     import '@wangeditor/editor/dist/css/style.css'
@@ -29,8 +29,21 @@
     import sysConfig from "@/config"
     import { ElMessage } from 'element-plus'
 
+    interface WangEditorInstance {
+        destroy: () => void
+        on: (event: string, listener: () => void) => void
+    }
+
+    interface UploadImageResponse {
+        code: number
+        msg: string
+        data: {
+            data: string[]
+        }
+    }
+
     // 编辑器实例，必须用 shallowRef
-    const editorRef = shallowRef()
+    const editorRef = shallowRef<WangEditorInstance | null>(null)
 
     let jwttoken = getToken()
 
@@ -104,7 +117,7 @@
                 meta: {
                 },
                 // 自定义插入图片
-                customInsert(res, insertFn) {
+                customInsert(res: UploadImageResponse, insertFn: (url: string, alt: string, href: string) => void) {
                     // res 即服务端的返回结果
                     // 从 res 中找到 url alt href ，然后插入图片
                     if (res.code === 2000) {
@@ -141,9 +154,9 @@
         editor.destroy()
     })
 
-    let originalParent = ref(null)// 用于保存原始父节点
+    let originalParent = ref<ParentNode | null>(null)// 用于保存原始父节点
 
-    const handleCreated = async (editor) => {
+    const handleCreated = async (editor: WangEditorInstance) => {
         await nextTick() // 等待下一个DOM更新周期
         editorRef.value = editor // 记录 editor 实例
         // 监听全屏

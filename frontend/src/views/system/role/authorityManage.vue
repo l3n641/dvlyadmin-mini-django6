@@ -75,7 +75,7 @@
                                     </div>
                                     <div class="button-permissions" v-if="data.type === 1&&data.menu_buttons && data.menu_buttons.length" @click.stop.prevent="">
                                         <el-tag type="primary" size="small">按钮权限:</el-tag>
-                                        <el-checkbox-group v-model="data.buttonPermissionChecked" @change="(val) => handleButtonPermissonChange(data, val)" @click.stop="" style="padding-left:20px;padding-right:20px;">
+                                        <el-checkbox-group v-model="data.buttonPermissionChecked" @change="(val: CheckboxValueType[]) => handleButtonPermissonChange(data, val)" @click.stop="" style="padding-left:20px;padding-right:20px;">
                                             <el-checkbox
                                                 v-for="item in data.menu_buttons"
                                                 :key="item.id"
@@ -174,45 +174,55 @@
     </div>
 </template>
 
-<script setup name="authorityManage">
-    import { ref, computed, onMounted, nextTick } from 'vue'
-    import { Check, Lock, QuestionFilled,ZoomIn, ZoomOut} from '@element-plus/icons-vue'
-    import { ElMessage,ElMessageBox } from 'element-plus'
-    import {deepClone,isEmpty} from "@/utils/util.js"
+<script setup lang="ts" name="authorityManage">
+    import { ref, onMounted, nextTick } from 'vue'
+    import { Check, QuestionFilled } from '@element-plus/icons-vue'
+    import { ElMessage, ElMessageBox } from 'element-plus'
+    import type { CheckboxValueType, TreeInstance } from 'element-plus'
+    import { deepClone } from "@/utils/util"
     import moduleDataScope from './components/moduleDataScope.vue'
     import moduleMenuDataScope from './components/moduleMenuDataScope.vue'
     import XEUtils from 'xe-utils'
-    import Api from "@/api/api.js"
+    import Api from "@/api/api"
+    import type { Id, PageData } from '@/types/api'
+    import type {
+        DataScopeConfig,
+        MenuButton,
+        MenuField,
+        RoleButtonPermissionItem,
+        RoleFieldPermissionItem,
+        RoleMenuPermissionItem,
+        SysDept,
+        SysMenu,
+        SysRolePermission
+    } from '@/types/system'
+
+    interface MenuPermissionNode extends SysMenu {
+        checked: boolean
+        data_scope: number
+        dept: Id[]
+        buttonPermissionChecked: Id[]
+        menu_buttons: MenuButton[]
+        menu_fields: MenuField[]
+        children?: MenuPermissionNode[]
+    }
 
     // 响应式数据
-    const currentRole = ref(null)
-    let currentMenu = ref(null)
-    let currentButton = ref(null)
-    const roleList = ref([])
-    const roleTreeData = ref([])
-    const roleObj = ref({ name: null, data_scope: null })
-    const menuOptions = ref([])
-    const menuCheckedKeys = ref([])
-    const deptOptions = ref([])
-    const deptCheckedKeys = ref([])
+    const currentRole = ref<Id | undefined>(undefined)
+    let currentMenu = ref<MenuPermissionNode | null>(null)
+    let currentButton = ref<MenuButton | null>(null)
+    const roleList = ref<SysRolePermission[]>([])
+    const roleTreeData = ref<(SysRolePermission & { node_id: number })[]>([])
+    const roleObj = ref<Partial<SysRolePermission>>({ name: '', data_range: undefined })
+    const menuOptions = ref<MenuPermissionNode[]>([])
+    const menuCheckedKeys = ref<Id[]>([])
+    const deptOptions = ref<(SysDept & { disabled: boolean })[]>([])
+    const deptCheckedKeys = ref<Id[]>([])
     const loadingPage = ref(false)
     const saving = ref(false)
-    const roleTree = ref(null)
-    const menuTree = ref(null)
-    const deptTree = ref(null)
-    const columnData = ref([])
-    const columnConfigDialogVisible = ref(false)
-    const currentColumnConfig = ref({
-        id: '',
-        name: '',
-        code: '',
-        menuId: '',
-        visible: false,
-        editable: false,
-        exportable: false,
-        importable: false,
-        validationRules: []
-    })
+    const menuTree = ref<TreeInstance | null>(null)
+    const deptTree = ref<TreeInstance | null>(null)
+    const columnData = ref<MenuField[]>([])
     let feildDrawer = ref(false)
     // 数据范围选项
     const dataScopeOptions = [
@@ -230,9 +240,9 @@
     let isIndeterminateEditable = ref(false);
     let isIndeterminateCreateable = ref(false)
 
-    let dataScopeDialogRef = ref(null)
+    let dataScopeDialogRef = ref<InstanceType<typeof moduleDataScope> | null>(null)
     let isDialogDataScopeVisible = ref(false)
-    let menuDataScopeDialogRef = ref(null)
+    let menuDataScopeDialogRef = ref<InstanceType<typeof moduleMenuDataScope> | null>(null)
     let isDialogMenuDataScopeVisible = ref(false)
 
     function resetECU(){
@@ -245,24 +255,24 @@
     }
 
     // 切换所有可见状态
-    const toggleAllVisible = (val) => {
+    const toggleAllVisible = (val: CheckboxValueType) => {
         columnData.value.forEach(row => {
-            row.can_view = val;
+            row.can_view = Boolean(val);
         });
         updateVisibleSelection();
     };
 
     // 切换所有可编辑状态
-    const toggleAllEditable = (val) => {
+    const toggleAllEditable = (val: CheckboxValueType) => {
         columnData.value.forEach(row => {
-            row.can_update = val;
+            row.can_update = Boolean(val);
         });
         updateEditableSelection();
     };
     // 切换所有可编辑状态
-    const toggleAllCreateable = (val) => {
+    const toggleAllCreateable = (val: CheckboxValueType) => {
         columnData.value.forEach(row => {
-            row.can_create = val;
+            row.can_create = Boolean(val);
         });
         updateCreateableSelection();
     };
@@ -297,7 +307,7 @@
     const fetchRoleList = async () => {
         try {
             loadingPage.value = true
-            const res = await Api.apiSystemRolePermission({ page: 1, limit: 999 })
+            const res = await Api.apiSystemRolePermission<PageData<SysRolePermission>>({ page: 1, limit: 999 })
             roleList.value = res.data.data
             roleTreeData.value = res.data.data.map((item, index) => {
                 return { ...item, node_id: index }
@@ -318,7 +328,7 @@
         }
     }
 
-    const handleRoleChange = (roleId) => {
+    const handleRoleChange = (roleId: Id) => {
         const selectedRole = roleList.value.find(role => role.id === roleId)
         if (selectedRole) {
             roleObj.value = { ...selectedRole }
@@ -327,10 +337,10 @@
         }
     }
 
-    const fetchMenuData = async (role) => {
+    const fetchMenuData = async (role: SysRolePermission) => {
         try {
             loadingPage.value = true
-            const res = await Api.apiSystemRoleIdToMenuid(role.id)
+            const res = await Api.apiSystemRoleIdToMenuid<MenuPermissionNode[]>(role.id)
             if(res.code !=2000){
                 ElMessage.warning(res.msg)
                 loadingPage.value = false
@@ -341,7 +351,7 @@
             const menuData = res.data.map(menu => {
                 menu.checked = false
                 // 处理按钮权限选中状态
-                const buttonPermissionChecked = []
+                const buttonPermissionChecked: Id[] = []
                 menu.menu_buttons.forEach(btn => {
                     btn.data_scope = 5
                     btn.dept = []
@@ -394,7 +404,7 @@
             })
             
             // 转换为树形结构
-            menuOptions.value = XEUtils.toArrayTree(menuData, { parentKey: 'parent' })
+            menuOptions.value = XEUtils.toArrayTree(menuData, { parentKey: 'parent' }) as MenuPermissionNode[]
 
             // 等待 DOM 更新后，同步树的勾选状态（解决切换角色时勾选残留问题）
             await nextTick()
@@ -409,34 +419,34 @@
 
     const fetchDeptData = async () => {
         try {
-            const res = await Api.apiSystemDept({ page: 1, limit: 9999 })
+            const res = await Api.apiSystemDept<PageData<SysDept>>({ page: 1, limit: 9999 })
             // 处理部门数据为树形结构
             deptOptions.value = XEUtils.toArrayTree(
             res.data.data.map(item => ({ ...item, disabled: false })),
             { parentKey: 'parent', strict: false }
-            )
+            ) as (SysDept & { disabled: boolean })[]
             deptCheckedKeys.value = roleObj.value.dept || []
         } catch (error) {
             ElMessage.error('获取部门数据失败')
         }
     }
 
-    const nodeClick = (data) => {
+    const nodeClick = (data: SysRolePermission) => {
         currentRole.value = data.id
         roleObj.value = data
         fetchMenuData(data)
         // fetchDeptData()
     }
 
-    const dataScopeMenuSelectChange = (value) => {
+    const dataScopeMenuSelectChange = (_value: number) => {
         // 处理菜单数据范围变更
     }
 
-    function handleNodeClick(data, node, component){
+    function handleNodeClick(data: MenuPermissionNode){
         currentMenu.value = data
     }
 
-    function handleFeildNodeClick(data){
+    function handleFeildNodeClick(data: MenuPermissionNode){
         if(data.type == 1){
             currentMenu.value = data
             columnData.value = deepClone(data?.menu_fields) || []
@@ -447,15 +457,16 @@
 
     function confirmFeildClick(){
         if (!currentMenu.value) return;
+        const targetMenuId = currentMenu.value.id
         if(columnData.value && columnData.value.length>0){
              currentMenu.value = {
                 ...currentMenu.value,
                 menu_fields: [...columnData.value]
             };
-            const updateTreeData = (nodes) => {
+            const updateTreeData = (nodes: MenuPermissionNode[]) => {
                 nodes.forEach(node => {
                 // 找到目标菜单节点
-                if (node.id === currentMenu.value.id) {
+                if (node.id === targetMenuId) {
                     node.menu_fields = columnData.value;
                 }
                 // 递归处理子节点
@@ -470,7 +481,7 @@
         feildDrawer.value = false;
     }
 
-    const handleCheckClick = (data, checked) => {
+    const handleCheckClick = (data: MenuPermissionNode, checked: boolean) => {
         data.checked = checked
         const { menu_buttons, children } = data
         if (menu_buttons) {
@@ -480,10 +491,10 @@
             })
         }
         // 递归处理所有子节点
-        const setChildrenChecked = (node, checkStatus) => {
+        const setChildrenChecked = (node: MenuPermissionNode, checkStatus: boolean) => {
             if (node.children && node.children.length) {
                 node.children.forEach(child => {
-                    menuTree.value.setChecked(child.id, checkStatus);
+                    menuTree.value?.setChecked(child.id, checkStatus, false);
                     setChildrenChecked(child, checkStatus); // 递归调用
                 });
             }
@@ -500,7 +511,7 @@
         return [...checkedKeys, ...halfCheckedKeys]
     }
 
-    function isNodeChecked(nodeId) {
+    function isNodeChecked(nodeId: Id) {
         // 获取所有选中的节点key
         const checkedKeys = getMenuAllCheckedKeys()
         // 检查当前节点是否在选中列表中
@@ -514,7 +525,7 @@
     }
 
     const getMenuDataRangeChecked = () => {
-        const checkedMenuNodes = menuTree.value?.getCheckedNodes() || []
+        const checkedMenuNodes = (menuTree.value?.getCheckedNodes() || []) as MenuPermissionNode[]
         return checkedMenuNodes.map(node => ({
             menu_id: node.id,
             menu_name: node.name,
@@ -522,39 +533,39 @@
         }))
     }
     
-    function handleJuDataScopeClick (item){
+    function handleJuDataScopeClick (item: MenuButton){
         isDialogDataScopeVisible.value = true
         currentButton.value = item
         nextTick(() => {
-            dataScopeDialogRef.value.handleOpen(item)
+            dataScopeDialogRef.value?.handleOpen(item as Partial<DataScopeConfig>)
         })
     }
 
-    function handleMenuDataScopeClick(item){
+    function handleMenuDataScopeClick(item: MenuPermissionNode){
         currentMenu.value = item
         isDialogMenuDataScopeVisible.value = true
         nextTick(() => {
-            menuDataScopeDialogRef.value.handleOpen(item)
+            menuDataScopeDialogRef.value?.handleOpen(item as Partial<DataScopeConfig>)
         })
     }
 
-    function handleConfirmDataScope(item){
+    function handleConfirmDataScope(item: DataScopeConfig){
         if (currentButton.value) {
             // 直接修改原对象属性
-            currentButton.value.data_scope = item.data_scope;
-            currentButton.value.dept = item.dept;
+            currentButton.value.data_scope = Number(item.data_scope);
+            currentButton.value.dept = Array.isArray(item.dept) ? item.dept : [];
         }
     }
 
-    function handleConfirmMenuDataScope(item){
+    function handleConfirmMenuDataScope(item: DataScopeConfig){
         if (currentMenu.value) {
             // 直接修改原对象属性
-            currentMenu.value.data_scope = item.data_scope;
-            currentMenu.value.dept = item.dept;
+            currentMenu.value.data_scope = Number(item.data_scope);
+            currentMenu.value.dept = Array.isArray(item.dept) ? item.dept : [];
         }
     }
 
-    function handleButtonPermissonChange(menuData, checkedIds){
+    function handleButtonPermissonChange(menuData: MenuPermissionNode, checkedIds: CheckboxValueType[]){
         if (!menuData.menu_buttons) return;
   
         // 同步更新每个按钮的 checked 状态
@@ -577,10 +588,10 @@
             saving.value = true
             try {
                 // 准备菜单权限数据
-                const menuData = XEUtils.toTreeArray(menuOptions.value)
-                let RoleMenuPermission = []
-                let RoleMenuButtonPermission = []
-                let FieldPermission = []
+                const menuData = XEUtils.toTreeArray(menuOptions.value) as MenuPermissionNode[]
+                let RoleMenuPermission: RoleMenuPermissionItem[] = []
+                let RoleMenuButtonPermission: RoleButtonPermissionItem[] = []
+                let FieldPermission: RoleFieldPermissionItem[] = []
                 menuData.forEach(item=>{
                     if(item.checked){
                         RoleMenuPermission.push({
@@ -595,25 +606,25 @@
                             RoleMenuButtonPermission.push({
                                 role:roleObj.value.id,
                                 menu_button:nitem.id,
-                                data_scope:nitem.data_scope,
-                                dept:nitem.dept
+                                data_scope:nitem.data_scope ?? 5,
+                                dept:nitem.dept ?? []
                             })
                         }
                     })
                     if(item.menu_fields && item.menu_fields.length>0){
-                        const allDisabled = item.menu_fields.every(item => 
-                            item.can_create === false && 
-                            item.can_update === false && 
-                            item.can_view === false
+                        const allDisabled = item.menu_fields.every(fitem => 
+                            fitem.can_create === false && 
+                            fitem.can_update === false && 
+                            fitem.can_view === false
                         );
                         if(!allDisabled){//如果都为false默认表示没配置列权限
                             item.menu_fields.forEach(fitem=>{
                                 FieldPermission.push({
                                     role:roleObj.value.id,
                                     field:fitem.id,
-                                    can_create:fitem.can_create,
-                                    can_update:fitem.can_update,
-                                    can_view:fitem.can_view
+                                    can_create: Boolean(fitem.can_create),
+                                    can_update: Boolean(fitem.can_update),
+                                    can_view: Boolean(fitem.can_view)
                                 })
                             })
                         }

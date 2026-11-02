@@ -21,29 +21,35 @@
     </ly-dialog>
 </template>
 
-<script setup>
+<script setup lang="ts">
     import { ref, onMounted } from 'vue'
     import lyDialog from "@/components/dialog/dialog.vue"
-    import {deepClone} from "@/utils/util.js"
+    import {deepClone} from "@/utils/util"
     import { ElMessage, ElMessageBox } from 'element-plus'
-    import { createCrudConfig } from '../crud.js'
+    import type { FormInstance, FormRules } from 'element-plus'
+    import { createCrudConfig } from '../crud'
+    import type { DialogMode } from '@/types/crud'
+    import type { SysRole } from '@/types/system'
 
-    const emits = defineEmits(['refreshData', 'closed'])
+    const emits = defineEmits<{
+        refreshData: []
+        closed: []
+    }>()
 
     let crudOptions = ref(createCrudConfig().crudOptions)
 
-    let mode = ref("add")
-    const titleMap = {
+    let mode = ref<DialogMode>("add")
+    const titleMap: Record<DialogMode, string> = {
         add: '新增',
         edit: '编辑',
         detail: '查看'
     }
     let visible = ref(false)
     let isSaveing = ref(false)
-    let dialogForm = ref(null)
+    let dialogForm = ref<FormInstance | null>(null)
     
     // 表单数据
-    let formData = ref({
+    let formData = ref<Partial<SysRole>>({
         key: "",
         name: "",
         sort: 1,
@@ -51,7 +57,7 @@
     })
     
     // 验证规则
-    let rules = {
+    let rules: FormRules = {
         sort: [
             {required: true, message: '请输入排序', trigger: 'change'}
         ],
@@ -64,7 +70,7 @@
     }
     
     // 方法
-    const handleOpen = (item = null,modeType = 'add') => {
+    const handleOpen = (item: SysRole | null = null, modeType: DialogMode = 'add') => {
         mode.value = modeType
         visible.value = true
         if(item){
@@ -73,7 +79,7 @@
     }
     
     const submit = () => {
-        dialogForm.value.validate(async (valid) => {
+        dialogForm.value?.validate(async (valid: boolean) => {
             if (valid) {
                 isSaveing.value = true
                 let apiObj = crudOptions.value.request.add

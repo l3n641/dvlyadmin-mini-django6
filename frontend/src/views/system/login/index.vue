@@ -59,7 +59,7 @@
 	</div>
 </template>
 
-<script setup>
+<script setup lang="ts">
 	import { onMounted } from 'vue'
 	import { useSiteThemeStore } from "@/store/siteTheme"
 	import config from "@/config"
@@ -78,7 +78,7 @@
 	onMounted(() => {
 		userState.getSystemConfig()
 		// 动态添加viewport meta标签
-		const viewportMeta = document.querySelector("meta[name='viewport']") || document.createElement('meta')
+		const viewportMeta = (document.querySelector("meta[name='viewport']") || document.createElement('meta')) as HTMLMetaElement
 		viewportMeta.name = 'viewport'
 		viewportMeta.content = "width=device-width,initial-scale=1.0,maximum-scale=1.0,minimum-scale=1.0,user-scalable=no"
 		document.head.appendChild(viewportMeta)

@@ -65,18 +65,21 @@
     </div>
 </template>
 
-<script setup>
-    import {ref, onMounted,computed, nextTick} from 'vue'
+<script setup lang="ts">
+    import { ref, onMounted, computed, nextTick, type PropType } from 'vue'
     import { useWindowSize } from '@vueuse/core'
     import Api from "@/api/api"
     import { ElMessage } from 'element-plus'
-    import {deepClone} from '@/utils/util' 
+    import type { FormInstance, FormRules } from 'element-plus'
+    import type { ApiWhiteListItem, SysConfigItem } from '@/types/system'
 
-    const emit = defineEmits(['refreshData'])
+    const emit = defineEmits<{
+        refreshData: []
+    }>()
 
     const props = defineProps({
         options: {
-            type: Object,
+            type: Object as PropType<Partial<SysConfigItem>>,
             default: () => ({})
         }
     })
@@ -84,18 +87,18 @@
     const { width } = useWindowSize()
     const isMobile = computed(() => width.value < 768)
     let loading = ref(false)
-    let dataList =  computed(() => {
-        if(props.options?.value){
-            return props.options?.value
-        }else{
+    let dataList = computed<ApiWhiteListItem[]>(() => {
+        if (Array.isArray(props.options?.value)) {
+            return props.options.value as ApiWhiteListItem[]
+        } else {
             return []
         }
     })
-    let apiList = ref([])
+    let apiList = ref<{ label: string; value: string }[]>([])
     let dialogVisible = ref(false)
-    let formRefb = ref(null)
+    let formRefb = ref<FormInstance | null>(null)
     let isDialogLoading = ref(false)
-    let formData = ref({})
+    let formData = ref<Partial<ApiWhiteListItem>>({})
     let methodList = [
         {value:"GET",label:"GET"},
         {value:"POST",label:"POST"},
@@ -104,7 +107,7 @@
         {value:"OPTIONS",label:"OPTIONS"},
         {value:"ALL",label:"ALL"},
     ]
-    let apiRules = {
+    let apiRules: FormRules = {
         api: [
             {required: true, message: '请输入接口地址',trigger: 'blur'}
         ],
@@ -113,22 +116,22 @@
         ],
     }
 
-    function methodLabel(md) {
+    function methodLabel(md: string) {
       const method = methodList.find(item => item.value === md);
       return method ? method.label : "未知方法";
     }
 
-    function getMethodTagType(method) {
+    function getMethodTagType(method: string): 'success' | 'primary' | 'warning' | 'danger' | 'info' {
         switch (method) {
             case "GET": return 'success'
             case "POST": return 'primary'
             case "PUT": return 'warning'
             case "DELETE": return 'danger'
-            default: return ''
+            default: return 'info'
         }
     }
 
-    const handleDelete = async (row,index) => {
+    const handleDelete = async (_row: ApiWhiteListItem, index: number) => {
         let newData = dataList.value
         newData.splice(index, 1)
         loading.value=true
@@ -153,25 +156,26 @@
         dialogVisible.value = true
         getSchemeJson()
         nextTick(()=>{
-            formRefb.value.resetFields()
+            formRefb.value?.resetFields()
         })
     }
 
     function getSchemeJson(){
         Api.apiSchemeJson().then(res=>{
-            var result = Object.keys(res.paths)
-            var data = []
+            const schema = res as unknown as { paths?: Record<string, unknown> }
+            var result = Object.keys(schema.paths || {})
+            var data: { label: string; value: string }[] = []
             for (const item of result) {
-                const obj = {}
-                obj.label = item
-                obj.value = item
-                data.push(obj)
+                data.push({
+                    label: item,
+                    value: item
+                })
             }
             apiList.value = data
         })
     }
 
-    function convertToString(val){
+    function convertToString(val: unknown){
         if(val == undefined || val == null || typeof val !== 'object'){
             return ""
         }
@@ -186,9 +190,9 @@
 
     async function saveSubmit(){
         try {
-            await formRefb.value.validate()
+            await formRefb.value?.validate()
             isDialogLoading.value=true
-            let newdatalist = [...dataList.value,formData.value]
+            let newdatalist = [...dataList.value, formData.value]
             let param = {
                 id:props.options.id,
                 value: convertToString(newdatalist)

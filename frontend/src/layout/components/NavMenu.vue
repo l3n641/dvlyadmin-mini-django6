@@ -7,29 +7,30 @@
 			<!-- <a v-if="navMenu.meta && navMenu.meta.type == 'link'" :href="navMenu.path" target="_blank"
 				@click.stop='() => { }'></a> -->
 			<!-- <SvgIcon v-if="navMenu.meta?.icon" :icon-class="navMenu.meta?.icon"></SvgIcon> -->
-			<SvgIcon v-if="navMenu.meta?.icon" :icon-class="navMenu.meta?.icon"></SvgIcon>
+			<SvgIcon v-if="navMenu.meta?.icon" :icon-class="String(navMenu.meta.icon)"></SvgIcon>
 			<template #title>
-				<span>{{ navMenu.meta.title }}</span>
+				<span>{{ navMenu.meta?.title }}</span>
 			</template>
 		</el-menu-item>
 		<el-sub-menu v-else :index="navMenu.path" :data-id="navMenu.path" @contextmenu="handleRightClick($event, navMenu.path)">
 			<template #title>
 				<!-- 图标尺寸不单独放大：v4 菜单图标统一 17px（1.28em），内联放大曾造成折叠态/展开态大小不均 -->
-				<SvgIcon v-if="navMenu.meta?.icon" :icon-class="navMenu.meta?.icon"></SvgIcon>
-				<span>{{ navMenu.meta.title }}</span>
+				<SvgIcon v-if="navMenu.meta?.icon" :icon-class="String(navMenu.meta.icon)"></SvgIcon>
+				<span>{{ navMenu.meta?.title }}</span>
 			</template>
 			<NavMenu :navMenus="navMenu.children"></NavMenu>
 		</el-sub-menu>
 	</template>
 </template>
 
-<script setup>
-	import { computed } from 'vue'
+<script setup lang="ts">
+	import { computed, type PropType } from 'vue'
+	import type { RouteRecordRaw } from 'vue-router'
 	import SvgIcon from '@/components/icons/SvgIcon.vue'
 	const props = defineProps({
 		navMenus: {
-			type: Array,
-			default: []
+			type: Array as PropType<RouteRecordRaw[]>,
+			default: () => []
 		},
 	})
 
@@ -40,10 +41,10 @@
 	// }
 
 	const hasChildren = computed(() => {
-		return (item) => item.children && !item.children.every(item => item.meta.hidden)
+		return (item: RouteRecordRaw) => item.children && !item.children.every(child => child.meta?.hidden)
 	})
 
-	function handleRightClick(e,path){
+	function handleRightClick(e: MouseEvent, path: string){
 		emits('contextmenuClick',e,path)
 	}
 </script>

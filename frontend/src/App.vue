@@ -5,7 +5,7 @@
 	</el-config-provider>
 </template>
 
-<script setup>
+<script setup lang="ts">
     import lyAurora from '@/components/lyAurora/lyAurora.vue'
     import {ref, onMounted,computed,watch} from 'vue'
     import {useSiteThemeStore} from "@/store/siteTheme";
@@ -32,10 +32,12 @@
         // 旧版主题缓存迁移：localStorage 中仍是历史旧默认色时自动升级为新蓝调玻璃色
         const OLD_HEADER_COLORS = ['#272E39', 'rgba(255, 255, 255, 0.72)']
         const OLD_MENU_COLORS = ['#fff', 'rgba(255, 255, 255, 0.62)']
-        if (OLD_HEADER_COLORS.includes(autoStorage.get('menuHeaderColor01'))) {
+        const cachedColor01 = autoStorage.get<string>('menuHeaderColor01')
+        if (cachedColor01 && OLD_HEADER_COLORS.includes(cachedColor01)) {
             siteThemeStore.setMenuHeaderColor01(menuHeaderColor01)
         }
-        if (OLD_MENU_COLORS.includes(autoStorage.get('menuHeaderColor02'))) {
+        const cachedColor02 = autoStorage.get<string>('menuHeaderColor02')
+        if (cachedColor02 && OLD_MENU_COLORS.includes(cachedColor02)) {
             siteThemeStore.setMenuHeaderColor02(menuHeaderColor02)
         }
         if (siteThemeStore.siteTheme === 'dark') {

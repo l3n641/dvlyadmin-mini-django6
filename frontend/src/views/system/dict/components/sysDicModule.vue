@@ -25,21 +25,25 @@
     </ly-dialog>
 </template>
 
-<script setup>
+<script setup lang="ts">
     import { ref, reactive } from 'vue'
     import { deepClone } from '@/utils/util'
     import Api from '@/api/api'
     import LyDialog from '@/components/dialog/dialog.vue'
-    import {ElMessage} from 'element-plus'
+    import { ElMessage } from 'element-plus'
+    import type { FormInstance, FormRules } from 'element-plus'
+    import type { SysDictionary } from '@/types/system'
 
-    const emit = defineEmits(['refreshData'])
+    const emit = defineEmits<{
+        refreshData: []
+    }>()
 
     const dialogVisible = ref(false)
     const loading = ref(false)
     const dialogTitle = ref('')
-    const formRef = ref(null)
+    const formRef = ref<FormInstance | null>(null)
 
-    const formData = reactive({
+    const formData = reactive<Partial<SysDictionary>>({
         label: '',
         value: '',
         sort: 1,
@@ -47,7 +51,7 @@
     })
 
     // Validation rules
-    const rules = reactive({
+    const rules = reactive<FormRules>({
         label: [
             { required: true, message: '请输入名称', trigger: 'blur' }
         ],
@@ -57,7 +61,7 @@
     })
 
     // Open dialog method
-    const addModuleFn = (item, flag) => {
+    const addModuleFn = (item: SysDictionary | null, flag: string) => {
         dialogVisible.value = true
         dialogTitle.value = flag
         
@@ -71,6 +75,7 @@
     // Reset form data
     const resetForm = () => {
         Object.assign(formData, {
+            id: undefined,
             label: '',
             value: '',
             sort: 1,
@@ -85,7 +90,7 @@
 
     const submitForm = async () => {
         try {
-            const valid = await formRef.value.validate()
+            const valid = await formRef.value?.validate()
             if (!valid) return
             
             loading.value = true

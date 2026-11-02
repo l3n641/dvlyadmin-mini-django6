@@ -6,7 +6,7 @@
 	</div>
 </template>
 
-<script setup>
+<script setup lang="ts">
 // 极光光斑背景（纯 CSS 装饰层，可整组件移除，不影响任何功能）
 // 强度受 --ly-aurora-opacity 控制（暗色模式自动减弱），prefers-reduced-motion 时静止
 </script>

@@ -26,11 +26,12 @@
 	</div>
 </template>
 
-<script>
-	export default {
-        emits: ['confirm','cancel'],
+<script lang="ts">
+	import { defineComponent } from 'vue'
+	export default defineComponent({
+        emits: ['confirm','cancel','close'],
 		props: {
-			hidden: true,
+			hidden: { type: Boolean, default: true },
 			title: String,
 			width: {
 				type: Number,
@@ -76,7 +77,10 @@
 				type: Boolean,
 				default: false
 			},
-			borderRadius: false,
+			borderRadius: {
+				type: Boolean,
+				default: false
+			},
 			showCloseBtn: {
 				type: Boolean,
 				default: true
@@ -96,7 +100,7 @@
 				}, 100);
 			}
 		}
-	}
+	})
 </script>
 
 <style lang="scss">

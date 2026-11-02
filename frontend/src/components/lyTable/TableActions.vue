@@ -69,20 +69,29 @@
     </div>
 </template>
 
-<script setup>
-    import { ref, computed } from 'vue'
+<script setup lang="ts">
+    import { ref, computed, type PropType } from 'vue'
+    import type { Placement } from 'element-plus'
     import ColumnSetting from './columnSetting.vue'
+    import type { TableColumnItem } from './table'
+
+    export interface TableStyleConfig {
+        size: '' | 'default' | 'small' | 'large'
+        border: boolean
+        stripe: boolean
+        sequence: boolean
+    }
 
     const props = defineProps({
-        placement:{ type: String, default: "top" },
+        placement:{ type: String as PropType<Placement>, default: "top" },
         hideRefresh: { type: Boolean, default: false },
         hideSetting: { type: Boolean, default: false },
         hideExport:{ type: Boolean, default: false },
         hideImport:{ type: Boolean, default: true },
-        userColumn: { type: Array, default: () => [] },
-        column: { type: Array, default: () => [] },
+        userColumn: { type: Array as PropType<TableColumnItem[]>, default: () => [] },
+        column: { type: Array as PropType<TableColumnItem[]>, default: () => [] },
         config: { 
-            type: Object, 
+            type: Object as PropType<TableStyleConfig>, 
             default: () => ({
                 size: 'default',
                 border: false,
@@ -106,7 +115,7 @@
     ])
 
     const customColumnShow = ref(false)
-    const lyColumnSetting = ref(null)
+    const lyColumnSetting = ref<InstanceType<typeof ColumnSetting> | null>(null)
 
     const hasColumns = computed(() => {
         return props.column != undefined && props.column != null && props.column.length > 0

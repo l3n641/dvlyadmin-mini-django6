@@ -9,7 +9,7 @@
     <img :src="processedUrl" ref="lyimgRef" v-bind="$attrs" />
 </template>
 
-<script setup>
+<script setup lang="ts">
     import { computed,ref } from 'vue';
     import sysConfig from "@/config"
 

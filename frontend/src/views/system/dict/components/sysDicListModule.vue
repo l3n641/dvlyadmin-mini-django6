@@ -53,23 +53,28 @@
     </ly-dialog>
 </template>
 
-<script setup>
-    import { ref, reactive, defineEmits, nextTick } from 'vue'
+<script setup lang="ts">
+    import { ref, reactive, nextTick } from 'vue'
     import { deepClone } from '@/utils/util'
     import Api from '@/api/api'
     import LyDialog from '@/components/dialog/dialog.vue'
-    import {ElMessage} from 'element-plus'
+    import { ElMessage } from 'element-plus'
+    import type { FormInstance, FormRules } from 'element-plus'
+    import type { Id, PageData } from '@/types/api'
+    import type { SysDictionary } from '@/types/system'
 
-    const emit = defineEmits(['refreshData'])
+    const emit = defineEmits<{
+        refreshData: [parentId?: Id | null]
+    }>()
 
     // 组件状态
     const dialogVisible = ref(false)
     const loading = ref(false)
     const dialogTitle = ref('')
-    const formRef = ref(null)
+    const formRef = ref<FormInstance | null>(null)
 
     // 表单数据
-    const formData = reactive({
+    const formData = reactive<Omit<Partial<SysDictionary>, 'parent'> & { parent?: Id }>({
         parent: '',
         label: '',
         value: '',
@@ -79,7 +84,7 @@
     })
 
     // 表单验证规则
-    const rules = reactive({
+    const rules = reactive<FormRules>({
         parent: [
             { required: true, message: '请选择所属字典', trigger: 'blur' }
         ],
@@ -92,10 +97,10 @@
     })
 
     // 字典列表
-    const dictionaryList = ref([])
+    const dictionaryList = ref<SysDictionary[]>([])
 
     // 打开弹窗方法
-    const addModuleFn = async (item, flag, parent) => {
+    const addModuleFn = async (item: SysDictionary | null, flag: string, parent: Id) => {
         dialogVisible.value = true
         dialogTitle.value = flag
         await fetchDictionaryList()
@@ -119,7 +124,7 @@
     // 获取字典列表
     const fetchDictionaryList = async () => {
         try {
-            const res = await Api.systemDictionary({
+            const res = await Api.systemDictionary<PageData<SysDictionary>>({
                 parent_isnull: true,
                 page: 1,
                 limit: 999
@@ -137,6 +142,7 @@
     const handleClose = () => {
         // 重置表单
         Object.assign(formData, {
+            id: undefined,
             parent: '',
             label: '',
             value: '',
@@ -152,7 +158,7 @@
     const submitForm = async () => {
         try {
             // 验证表单
-            const valid = await formRef.value.validate()
+            const valid = await formRef.value?.validate()
             if (!valid) return
             
             loading.value = true

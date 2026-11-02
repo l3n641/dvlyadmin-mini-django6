@@ -41,31 +41,36 @@
     </ly-dialog>
 </template>
 
-<script setup>
+<script setup lang="ts">
     import { ref, onMounted } from 'vue'
     import lyDialog from "@/components/dialog/dialog.vue"
-    import {deepClone} from "@/utils/util.js"
-    import Api from "@/api/api.js"
+    import {deepClone} from "@/utils/util"
     import { ElMessage, ElMessageBox } from 'element-plus'
+    import type { FormInstance, FormRules } from 'element-plus'
     import XEUtils from "xe-utils";
-    import { createCrudConfig } from '../crud.js'
+    import { createCrudConfig } from '../crud'
+    import type { DialogMode } from '@/types/crud'
+    import type { SysDept } from '@/types/system'
 
-    const emits = defineEmits(['refreshData', 'closed'])
+    const emits = defineEmits<{
+        refreshData: []
+        closed: []
+    }>()
 
     let crudOptions = ref(createCrudConfig().crudOptions)
 
-    let mode = ref("add")
-    const titleMap = {
+    let mode = ref<DialogMode>("add")
+    const titleMap: Record<DialogMode, string> = {
         add: '新增',
         edit: '编辑',
         detail: '查看'
     }
     let visible = ref(false)
     let isSaveing = ref(false)
-    let dialogForm = ref(null)
+    let dialogForm = ref<FormInstance | null>(null)
     
     // 表单数据
-    let formData = ref({
+    let formData = ref<Partial<SysDept>>({
         parent: "",
         name: "",
         sort: 1,
@@ -76,17 +81,17 @@
     })
     
     // 验证规则
-    let rules = {
+    let rules: FormRules = {
         sort: [{required: true, message: '请输入排序', trigger: 'change'}],
         name: [{required: true, message: '请输入部门名称'}],
         key: [{ required: true, message: '请输入标识字符', trigger: 'blur' }],
     }
     
     // 所需数据选项
-    const groups = ref([])
+    const groups = ref<SysDept[]>([])
     
     // 方法
-    const handleOpen = (item = null,modeType = 'add') => {
+    const handleOpen = (item: SysDept | null = null, modeType: DialogMode = 'add') => {
         mode.value = modeType
         visible.value = true
         if(item){
@@ -97,13 +102,13 @@
     const getGroup = async () => {
         crudOptions.value.request.list({page:1,limit:999,status:1}).then(res=>{
             if(res.code === 2000){
-                groups.value = XEUtils.toArrayTree(res.data.data, { parentKey: 'parent', strict: false })
+                groups.value = XEUtils.toArrayTree(res.data.data, { parentKey: 'parent', strict: false }) as SysDept[]
             }
         })
     }
     
     const submit = () => {
-        dialogForm.value.validate(async (valid) => {
+        dialogForm.value?.validate(async (valid: boolean) => {
             if (valid) {
                 isSaveing.value = true
                 let apiObj = crudOptions.value.request.add

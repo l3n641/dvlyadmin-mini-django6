@@ -78,30 +78,36 @@
     </div>
 </template>
 
-<script setup>
-    import { ref } from 'vue'
-    import { ElMessage, ElNotification } from 'element-plus'
+<script setup lang="ts">
+    import { ref, type PropType } from 'vue'
+    import { ElMessage, ElNotification, type UploadInstance, type UploadRawFile, type UploadFile, type UploadRequestOptions } from 'element-plus'
     import { UploadFilled } from '@element-plus/icons-vue'
     import { isEmpty,extractFilenameFromHeaders } from '@/utils/util'
     import { saveAs } from 'file-saver'
+    import type { ApiParams, ApiResponse, DownloadFn, ImportFn } from '@/types/api'
+    import type { AxiosProgressEvent } from 'axios'
+
+    type ExtendedImportFn = (params: { formData: FormData }, config?: { onUploadProgress?: (e: AxiosProgressEvent) => void }) => Promise<ApiResponse>
 
     const props = defineProps({
-        apiObj: { type: Function, default: null },
-        apiTemplateObj: { type: Function, default: null},
-        data: { type: Object, default: () => ({}) },
+        apiObj: { type: Function as PropType<ImportFn | ExtendedImportFn | null>, default: null },
+        apiTemplateObj: { type: Function as PropType<DownloadFn | null>, default: null},
+        data: { type: Object as PropType<ApiParams>, default: () => ({}) },
         accept: { type: String, default: ".xls, .xlsx" },
         maxSize: { type: Number, default: 10 },
         tip: { type: String, default: "" },
         templateUrl: { type: String, default: "" }
     })
 
-    const emit = defineEmits(['success'])
+    const emit = defineEmits<{
+        success: [res: ApiResponse, close: () => void]
+    }>()
 
     const dialog = ref(false)
     const loading = ref(false)
     const percentage = ref(0)
-    const formData = ref({})
-    const uploader = ref(null)
+    const formData = ref<Record<string, string | Blob>>({})
+    const uploader = ref<UploadInstance | null>(null)
 
     const open = () => {
         dialog.value = true
@@ -112,7 +118,7 @@
         dialog.value = false
     }
 
-    const before = (file) => {
+    const before = (file: UploadRawFile) => {
         const maxSize = file.size / 1024 / 1024 < props.maxSize
         if (!maxSize) {
             ElMessage.warning(`上传文件大小不能超过 ${props.maxSize}MB!`)
@@ -122,13 +128,13 @@
         return true
     }
 
-    const progress = (e) => {
+    const progress = (e: { percent: number }) => {
         percentage.value = e.percent
     }
 
-    const success = (res, file) => {
-        uploader.value.handleRemove(file)
-        uploader.value.clearFiles()
+    const success = (res: ApiResponse, file: UploadFile) => {
+        uploader.value?.handleRemove(file)
+        uploader.value?.clearFiles()
         loading.value = false
         percentage.value = 0
         if(res.code != 2000){
@@ -138,17 +144,17 @@
         emit('success', res, close)
     }
 
-    const error = (err) => {
+    const error = (err: Error) => {
         loading.value = false
         percentage.value = 0
         ElNotification.error({
             title: '上传文件未成功',
-            message: err.message || err
+            message: err.message || String(err)
         })
     }
 
-    const request = (param) => {
-        const requestData = {
+    const request = (param: UploadRequestOptions) => {
+        const requestData: Record<string, unknown> = {
             ...param.data,
             ...formData.value
         }
@@ -157,34 +163,42 @@
         data.append('file', param.file)
         
         for (const key in requestData) {
-            data.append(key, requestData[key])
+            const val = requestData[key]
+            if (val instanceof Blob) {
+                data.append(key, val)
+            } else if (val !== undefined && val !== null) {
+                data.append(key, String(val))
+            }
         }
         
-        props.apiObj({formData:data}, {
-            onUploadProgress: e => {
-            const complete = parseInt(((e.loaded / e.total) * 100) | 0, 10)
-            param.onProgress({ percent: complete })
+        if (!props.apiObj) return Promise.resolve()
+        return (props.apiObj as ExtendedImportFn)({formData:data}, {
+            onUploadProgress: (e: AxiosProgressEvent) => {
+                const total = e.total || 1
+                const complete = Math.floor((e.loaded / total) * 100)
+                param.onProgress({ percent: complete } as Parameters<UploadRequestOptions['onProgress']>[0])
             }
-        }).then(res => {
+        }).then((res: ApiResponse) => {
             param.onSuccess(res)
         })
-        .catch(err => {
-            param.onError(err)
+        .catch((err: unknown) => {
+            param.onError(err as Parameters<UploadRequestOptions['onError']>[0])
         })
     }
 
     function handleDownloadTemplate(){
-        props.apiTemplateObj().then(res=>{
+        if (!props.apiTemplateObj) return
+        props.apiTemplateObj().then((res)=>{
             if(res.headers['content-type'] == 'application/json'){
                 const reader = new FileReader();
                 reader.readAsText(res.data) // 读取文件, 用字符串显示
                 reader.onload = () => {
-                    const jsonData = JSON.parse(reader.result);
+                    const jsonData = JSON.parse(reader.result as string) as { msg: string };
                     ElMessage.warning(jsonData.msg)
                 };
             }else{
                 let tmpfilename = 'import_template.xlsx' // 默认文件名
-                let filename = extractFilenameFromHeaders(res.headers);
+                let filename = extractFilenameFromHeaders(res.headers as Record<string, unknown>);
                 saveAs(res.data ,filename||tmpfilename)
                 ElMessage.success("下载成功")
             }
