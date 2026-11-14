@@ -15,3 +15,5 @@ __pycache__
 pip-log.txt
 pip-delete-this-directory.txt
 db.sqlite3
+frontend/lyadmin/static
+media/platform

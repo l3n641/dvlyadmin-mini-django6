@@ -53,6 +53,7 @@ INSTALLED_APPS = [
     'captcha',
     'mysystem',
     'apps.warehouse',
+    'apps.goods',
 ]
 
 MIDDLEWARE = [
