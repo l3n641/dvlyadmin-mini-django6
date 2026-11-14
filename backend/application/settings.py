@@ -52,6 +52,7 @@ INSTALLED_APPS = [
     'drf_spectacular_sidecar',
     'captcha',
     'mysystem',
+    'apps.warehouse',
 ]
 
 MIDDLEWARE = [
