@@ -48,19 +48,33 @@ def _parse_bool_flag(raw_val, default: bool = True) -> bool:
 def get_bin_stored_goods_map(bin_name: str | None = None) -> dict[str, list[dict]]:
     """
     统计库位中已上架的商品及数量汇总。
-    仅返回有效库存（total_qty > 0）的商品列表，按库位名称分组。
+    优先读取 StockBin（可实时反映移库后的实际库存），当尚无 StockBin 数据时回退至 AsnPutawayRecord。
     """
-    qs = AsnPutawayRecord.objects.filter(is_delete=False, qty__gt=0)
-    if bin_name:
-        qs = qs.filter(bin_name=bin_name)
-    putaway_rows = (
-        qs.values("bin_name", "goods_code", "goods_desc")
-        .annotate(total_qty=Sum("qty"))
-        .filter(total_qty__gt=0)
-        .order_by("bin_name", "goods_code")
-    )
+    from apps.stock.models import StockBin
+
+    if StockBin.objects.exists():
+        qs = StockBin.objects.filter(is_delete=False, goods_qty__gt=0)
+        if bin_name:
+            qs = qs.filter(bin_name=bin_name)
+        rows = (
+            qs.values("bin_name", "goods_code", "goods_desc")
+            .annotate(total_qty=Sum("goods_qty"))
+            .filter(total_qty__gt=0)
+            .order_by("bin_name", "goods_code")
+        )
+    else:
+        qs = AsnPutawayRecord.objects.filter(is_delete=False, qty__gt=0)
+        if bin_name:
+            qs = qs.filter(bin_name=bin_name)
+        rows = (
+            qs.values("bin_name", "goods_code", "goods_desc")
+            .annotate(total_qty=Sum("qty"))
+            .filter(total_qty__gt=0)
+            .order_by("bin_name", "goods_code")
+        )
+
     bin_goods_map: dict[str, list[dict]] = defaultdict(list)
-    for row in putaway_rows:
+    for row in rows:
         bin_goods_map[row["bin_name"]].append(
             {
                 "goods_code": row["goods_code"],

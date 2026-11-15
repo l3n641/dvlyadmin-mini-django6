@@ -14,6 +14,7 @@ from apps.inbound.models import AsnDetail, AsnList, AsnPutawayRecord
 from apps.inbound.views.filters import AsnDetailFilterSet, AsnListFilterSet
 from apps.inbound.views.options import get_bin_stored_goods_map
 from apps.inbound.views.serializers import AsnDetailSerializer, AsnListSerializer
+from apps.stock.services import record_putaway_to_stock, sync_multiple_goods_stock
 from apps.warehouse.models import BinSet, Warehouse
 from utils.jsonResponse import DetailResponse, ErrorResponse
 
@@ -180,6 +181,11 @@ class AsnListViewSet(CustomModelViewSet):
             for detail in detail_objs:
                 detail.creator = asn_obj.creator
             AsnDetail.objects.bulk_create(detail_objs)
+            sync_multiple_goods_stock(
+                [d.goods_code for d in detail_objs],
+                creater=creater,
+                user=request.user,
+            )
 
         serializer = self.get_serializer(asn_obj)
         return DetailResponse(data=serializer.data, msg="新增成功")
@@ -205,6 +211,9 @@ class AsnListViewSet(CustomModelViewSet):
             return ErrorResponse(msg=str(exc))
 
         with transaction.atomic():
+            old_codes = list(
+                AsnDetail.objects.filter(asn_code=instance.asn_code, is_delete=False).values_list("goods_code", flat=True)
+            )
             AsnDetail.objects.filter(asn_code=instance.asn_code, is_delete=False).update(is_delete=True)
             for detail in detail_objs:
                 detail.creator = request.user if getattr(request.user, "is_authenticated", False) else None
@@ -215,6 +224,11 @@ class AsnListViewSet(CustomModelViewSet):
             instance.total_volume = total_volume
             instance.total_cost = total_cost
             instance.save()
+            sync_multiple_goods_stock(
+                old_codes + [d.goods_code for d in detail_objs],
+                creater=creater,
+                user=request.user,
+            )
 
         serializer = self.get_serializer(instance)
         return DetailResponse(data=serializer.data, msg="修改成功")
@@ -224,9 +238,17 @@ class AsnListViewSet(CustomModelViewSet):
         if instance_qs.exclude(asn_status=1).exists():
             return ErrorResponse(msg="仅待到货状态的到货通知书允许删除")
         asn_codes = list(instance_qs.values_list("asn_code", flat=True))
+        affected_codes = list(
+            AsnDetail.objects.filter(asn_code__in=asn_codes, is_delete=False).values_list("goods_code", flat=True)
+        )
         with transaction.atomic():
             instance_qs.update(is_delete=True)
             AsnDetail.objects.filter(asn_code__in=asn_codes, is_delete=False).update(is_delete=True)
+            sync_multiple_goods_stock(
+                affected_codes,
+                creater=_get_operator_name(request),
+                user=request.user,
+            )
         return DetailResponse(data=[], msg="删除成功")
 
     @action(detail=True, methods=["get"])
@@ -266,10 +288,16 @@ class AsnListViewSet(CustomModelViewSet):
         detail_qs = AsnDetail.objects.filter(asn_code=instance.asn_code, asn_status=1, is_delete=False)
         if not detail_qs.exists():
             return ErrorResponse(msg="请先录入到货通知书商品明细")
+        affected_codes = list(detail_qs.values_list("goods_code", flat=True))
         with transaction.atomic():
             instance.asn_status = 2
             instance.save()
             detail_qs.update(asn_status=2)
+            sync_multiple_goods_stock(
+                affected_codes,
+                creater=_get_operator_name(request),
+                user=request.user,
+            )
         return DetailResponse(data=self.get_serializer(instance).data, msg="确认到货成功")
 
     @action(detail=True, methods=["post"])
@@ -278,10 +306,17 @@ class AsnListViewSet(CustomModelViewSet):
         instance = self.get_object()
         if instance.asn_status != 2:
             return ErrorResponse(msg="当前到货通知书状态不是待卸货")
+        detail_qs = AsnDetail.objects.filter(asn_code=instance.asn_code, asn_status=2, is_delete=False)
+        affected_codes = list(detail_qs.values_list("goods_code", flat=True))
         with transaction.atomic():
             instance.asn_status = 3
             instance.save()
-            AsnDetail.objects.filter(asn_code=instance.asn_code, asn_status=2, is_delete=False).update(asn_status=3)
+            detail_qs.update(asn_status=3)
+            sync_multiple_goods_stock(
+                affected_codes,
+                creater=_get_operator_name(request),
+                user=request.user,
+            )
         return DetailResponse(data=self.get_serializer(instance).data, msg="确认卸货完成")
 
     @action(detail=True, methods=["post"])
@@ -353,6 +388,11 @@ class AsnListViewSet(CustomModelViewSet):
             instance.total_cost = total_cost
             instance.asn_status = 4 if has_pending_putaway else 5
             instance.save()
+            sync_multiple_goods_stock(
+                [d.goods_code for d in details],
+                creater=_get_operator_name(request),
+                user=request.user,
+            )
 
         return DetailResponse(data=self.get_serializer(instance).data, msg="确认分拣完成")
 
@@ -465,6 +505,16 @@ class AsnDetailViewSet(CustomModelViewSet):
             if bin_obj.empty_label:
                 bin_obj.empty_label = False
                 bin_obj.save(update_fields=["empty_label", "update_datetime"])
+
+            record_putaway_to_stock(
+                asn_code=detail.asn_code,
+                goods_code=detail.goods_code,
+                goods_desc=detail.goods_desc,
+                bin_obj=bin_obj,
+                qty=qty,
+                creater=creater,
+                user=request.user,
+            )
 
             if remaining == 0:
                 has_other_sorting = AsnDetail.objects.filter(
