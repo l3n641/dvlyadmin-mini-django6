@@ -54,6 +54,7 @@ INSTALLED_APPS = [
     'mysystem',
     'apps.warehouse',
     'apps.goods',
+    'apps.inbound',
 ]
 
 MIDDLEWARE = [

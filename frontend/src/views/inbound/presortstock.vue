@@ -1,0 +1,26 @@
+<template>
+    <AsnDetailTable
+        table-name="presortstockTable"
+        :columns="columns"
+        :fixed-params="{ asn_status: 3 }"
+    />
+</template>
+
+<script setup lang="ts" name="presortstock">
+import type { CrudColumn } from '@/types/crud'
+import AsnDetailTable from './components/AsnDetailTable.vue'
+
+const columns: CrudColumn[] = [
+    { label: '到货通知书单号', prop: 'asn_code', minWidth: '165', fixed: 'left' },
+    { label: '商品编码', prop: 'goods_code', minWidth: '140' },
+    { label: '商品主图', prop: 'goods_image', width: '90' },
+    { label: '商品描述', prop: 'goods_desc', minWidth: '160' },
+    { label: '到货通知书数量', prop: 'goods_qty', width: '130' },
+    { label: '商品重量(kg)', prop: 'goods_weight', width: '120' },
+    { label: '商品体积(m³)', prop: 'goods_volume', width: '120' },
+    { label: '供应商', prop: 'supplier', minWidth: '140' },
+    { label: '创建人', prop: 'creater', width: '100' },
+    { label: '创建时间', prop: 'create_datetime', width: '170' },
+    { label: '更新时间', prop: 'update_datetime', width: '170' },
+]
+</script>

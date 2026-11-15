@@ -22,7 +22,7 @@
 			<div v-if="!ismobile" :class="isMenuCollapse ? 'lybbn-panel-side isCollapse' : 'lybbn-panel-side'">
 				<div class="lybbn-panel-side-scroll">
 					<el-scrollbar>
-						<el-menu class="rymenu" :default-active="active" router :collapse="isMenuCollapse" :unique-opened="true" :collapse-transition="false">
+						<el-menu class="rymenu" :default-active="active" router :collapse="isMenuCollapse" :unique-opened="true" :collapse-transition="false" @select="handleMenuSelect">
 							<NavMenu :navMenus="menu" @contextmenuClick="openContextMenuItem"></NavMenu>
 						</el-menu>
 					</el-scrollbar>
@@ -58,7 +58,7 @@
 				</div>
 			</div>
 			<div v-if="!ismobile" class="lybbn-header-menu" style="margin-left: 20px;margin-right: 20px;">
-				<el-menu mode="horizontal" ellipsis :default-active="active" style="width:100%;overflow-x:auto;overflow-y: hidden;" router background-color="transparent" text-color="var(--ly-header-text)" active-text-color="var(--el-color-primary)">
+				<el-menu mode="horizontal" ellipsis :default-active="active" style="width:100%;overflow-x:auto;overflow-y: hidden;" router background-color="transparent" text-color="var(--ly-header-text)" active-text-color="var(--el-color-primary)" @select="handleMenuSelect">
 					<NavMenu :navMenus="menu"></NavMenu>
 				</el-menu>
 			</div>
@@ -110,7 +110,7 @@
 			<div v-if="!ismobile && nextMenu.length>0" :class="isMenuCollapse ? 'lybbn-panel-side isCollapse' : 'lybbn-panel-side'">
 				<div class="lybbn-panel-side-scroll">
 					<el-scrollbar>
-						<el-menu class="rymenu" :default-active="active" router :collapse="isMenuCollapse" :unique-opened="true" :collapse-transition="false">
+						<el-menu class="rymenu" :default-active="active" router :collapse="isMenuCollapse" :unique-opened="true" :collapse-transition="false" @select="handleMenuSelect">
 							<NavMenu :navMenus="nextMenu" @contextmenuClick="openContextMenuItem"></NavMenu>
 						</el-menu>
 					</el-scrollbar>
@@ -286,6 +286,13 @@ function showThis(update=true) {
 			active.value = route.path;
 		}
 	})
+}
+
+//点击菜单项（若停留在当前路由则广播重击事件，供需要自动刷新的页面响应）
+function handleMenuSelect(index: string) {
+	if (index === route.path) {
+		window.dispatchEvent(new CustomEvent('ly-route-reclick', { detail: { path: index } }))
+	}
 }
 
 //点击显示

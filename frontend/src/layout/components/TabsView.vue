@@ -107,6 +107,10 @@
 
     // 点击标签
     const tabClick = (tab: TabItem) => {
+        if (tab.path === route.path) {
+            window.dispatchEvent(new CustomEvent('ly-route-reclick', { detail: { path: tab.path } }))
+            return
+        }
         router.push(tab.path)
     }
 

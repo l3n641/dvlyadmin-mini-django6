@@ -53,6 +53,7 @@ urlpatterns += [
     path('api/system/', include('mysystem.urls')),
     path('api/warehouse/', include('apps.warehouse.urls')),
     path('api/goods/', include('apps.goods.urls')),
+    path('api/inbound/', include('apps.inbound.urls')),
     path('api/token/', LoginView.as_view(), name='token_obtain_pair'),
     path('api/token/refresh/', TokenRefreshView.as_view(), name='token_refresh'),
     path('api/captcha/', CaptchaView.as_view()),
