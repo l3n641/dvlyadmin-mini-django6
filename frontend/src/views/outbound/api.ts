@@ -23,6 +23,13 @@ export const PICKING_STATUS_MAP: Record<number, { label: string; type: 'info' | 
     1: { label: '已拣货', type: 'success' },
 }
 
+/** 波次拣货状态映射 */
+export const WAVE_STATUS_MAP: Record<number, { label: string; type: 'info' | 'warning' | 'primary' | 'success' | 'danger' }> = {
+    1: { label: '待拣货', type: 'warning' },
+    2: { label: '已完成', type: 'success' },
+    3: { label: '已取消', type: 'info' },
+}
+
 /** 发货单明细 */
 export interface DnDetailItem extends BaseModel {
     dn_code: string
@@ -61,6 +68,7 @@ export interface DnListItem extends BaseModel {
     bar_code: string
     back_order_label: boolean
     back_order_label_text?: string
+    wave_code?: string
     transportation_fee?: Record<string, unknown>
     details?: DnDetailItem[]
 }
@@ -68,6 +76,7 @@ export interface DnListItem extends BaseModel {
 /** 拣货单明细 */
 export interface PickingListItem extends BaseModel {
     dn_code: string
+    wave_code?: string
     bin_name: string
     goods_code: string
     goods_desc: string
@@ -77,6 +86,85 @@ export interface PickingListItem extends BaseModel {
     picked_qty: number
     creater: string
     t_code: string
+}
+
+/** 波次拣货主表 */
+export interface WavePickItem extends BaseModel {
+    wave_code: string
+    wave_status: number
+    wave_status_label?: string
+    dn_count: number
+    sku_count: number
+    total_pick_qty: number
+    total_picked_qty: number
+    customer_summary: string
+    dn_codes_summary: string
+    remark: string
+    creater: string
+}
+
+/** 波次候选发货单项 */
+export interface WaveCandidateDnItem extends DnListItem {
+    sku_count: number
+    total_goods_qty: number
+}
+
+/** 波次库位汇总中的单笔发货单分配项 */
+export interface WaveSummaryAllocationItem {
+    id: Id
+    dn_code: string
+    customer: string
+    pick_qty: number
+    picked_qty: number
+    picking_status: number
+    t_code: string
+}
+
+/** 波次按【库位+商品】汇总项（总拣单视图） */
+export interface WaveSummaryItem {
+    bin_name: string
+    goods_code: string
+    goods_desc: string
+    goods_image?: string
+    total_pick_qty: number
+    total_picked_qty: number
+    picking_status: number
+    allocations: WaveSummaryAllocationItem[]
+}
+
+/** 波次按【发货单】分组项（播种分货单视图） */
+export interface WaveSeedingOrderItem {
+    dn_id: Id
+    dn_code: string
+    customer: string
+    dn_status: number
+    total_pick_qty: number
+    total_picked_qty: number
+    items: Array<{
+        id: Id
+        bin_name: string
+        goods_code: string
+        goods_desc: string
+        goods_image?: string
+        pick_qty: number
+        picked_qty: number
+        picking_status: number
+    }>
+}
+
+/** 波次详情与打印数据 */
+export interface WaveViewDetailData {
+    wave: WavePickItem
+    dn_list: DnListItem[]
+    summary_list: WaveSummaryItem[]
+    seeding_list: WaveSeedingOrderItem[]
+    picking_list: PickingListItem[]
+    warehouse_detail: {
+        warehouse_name: string
+        warehouse_city: string
+        warehouse_address: string
+        warehouse_contact: string
+    }
 }
 
 /** 发货单新增/编辑产品行 */
@@ -217,6 +305,32 @@ const api = {
     pickingList: (params?: PageQuery) => ajaxGet<PageData<PickingListItem>>({ url: `/api/outbound/pickinglist/`, params }),
     pickingListExport: (queryParams?: ApiParams, params?: ApiParams) =>
         ajaxDownloadExcel({ url: `/api/outbound/pickinglist/export_data/`, queryParams, params }),
+
+    // 波次拣货
+    waveList: (params?: PageQuery) => ajaxGet<PageData<WavePickItem>>({ url: `/api/outbound/wavepick/`, params }),
+    waveCreate: (params: { dn_ids?: Id[]; dn_codes?: string[]; remark?: string }) =>
+        ajaxPost<WavePickItem>({ url: `/api/outbound/wavepick/`, params }),
+    waveAutoCreate: (params: {
+        max_orders?: number
+        customer?: string
+        order_type?: 'all' | 'single_sku' | 'multi_sku'
+        include_new_orders?: boolean
+        remark?: string
+    }) => ajaxPost<WavePickItem>({ url: `/api/outbound/wavepick/auto_create/`, params }),
+    waveCandidates: (params?: { dn_status?: number; customer?: string; keyword?: string }) =>
+        ajaxGet<WaveCandidateDnItem[]>({ url: `/api/outbound/wavepick/candidates/`, params }),
+    waveViewDetail: (id: Id) => ajaxGet<WaveViewDetailData>({ url: `/api/outbound/wavepick/${id}/view_detail/` }),
+    waveConfirmPick: (
+        id: Id,
+        params: {
+            summaryData?: Array<{ bin_name: string; goods_code: string; picked_qty: number }>
+            pickingData?: Array<{ id: Id; picked_qty: number }>
+        }
+    ) => ajaxPost<WavePickItem>({ url: `/api/outbound/wavepick/${id}/confirm_pick/`, params }),
+    waveCancel: (id: Id) => ajaxPost<WavePickItem>({ url: `/api/outbound/wavepick/${id}/cancel/` }),
+    waveDel: (params: IdParams) => ajaxDelete({ url: `/api/outbound/wavepick/`, params }),
+    waveExport: (queryParams?: ApiParams, params?: ApiParams) =>
+        ajaxDownloadExcel({ url: `/api/outbound/wavepick/export_data/`, queryParams, params }),
 
     // 下拉选项（客户、司机、商品）与商品动态搜索
     outboundOptions: (params?: {

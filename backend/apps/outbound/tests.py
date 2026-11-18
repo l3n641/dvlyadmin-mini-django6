@@ -7,7 +7,7 @@ from rest_framework.test import APIClient
 from apps.custom_api_view import CustomAPIView
 from apps.custom_model_viewset import CustomModelViewSet
 from apps.goods.models import Goods, Supplier
-from apps.outbound.models import Customer, DispatchList, DnDetail, DnList, Driver, PickingList
+from apps.outbound.models import Customer, DispatchList, DnDetail, DnList, Driver, PickingList, WavePick
 from apps.outbound.views.dn import (
     CustomerViewSet,
     DispatchListViewSet,
@@ -15,6 +15,7 @@ from apps.outbound.views.dn import (
     DnListViewSet,
     DriverViewSet,
     PickingListViewSet,
+    WavePickViewSet,
 )
 from apps.outbound.views.options import OutboundGoodsSearchAPIView, OutboundOptionsAPIView
 from apps.stock.models import QtyRecorder, StockBin, StockList
@@ -114,6 +115,7 @@ class OutboundDnWorkflowTests(TestCase):
             DnListViewSet,
             DnDetailViewSet,
             PickingListViewSet,
+            WavePickViewSet,
             CustomerViewSet,
             DriverViewSet,
             DispatchListViewSet,
@@ -332,3 +334,127 @@ class OutboundDnWorkflowTests(TestCase):
         search_resp = self.client.get("/api/outbound/goods_search/", {"keyword": "SKU-DN-001"})
         self.assertEqual(search_resp.status_code, 200)
         self.assertEqual(search_resp.json()["data"][0]["can_order_stock"], 2)
+
+    def test_wave_picking_manual_auto_confirm_and_cancel_flow(self):
+        # 上架充足库存：SKU-DN-001 上架 20 件到 A-01-01，SKU-DN-002 上架 15 件到 A-01-02
+        record_putaway_to_stock(
+            asn_code="ASN-WAVE-01",
+            goods_code="SKU-DN-001",
+            goods_desc="发货测试商品A",
+            bin_obj=self.bin1,
+            qty=20,
+            creater="发货测试员",
+            user=self.user,
+        )
+        record_putaway_to_stock(
+            asn_code="ASN-WAVE-01",
+            goods_code="SKU-DN-002",
+            goods_desc="发货测试商品B",
+            bin_obj=self.bin2,
+            qty=15,
+            creater="发货测试员",
+            user=self.user,
+        )
+
+        # 创建两张发货单并确认为新发货单 (dn_status=2)
+        dn1_id = self.client.post(
+            "/api/outbound/dnlist/",
+            data={
+                "customer": "测试收货客户",
+                "items": [
+                    {"goods_code": "SKU-DN-001", "goods_qty": 4},
+                    {"goods_code": "SKU-DN-002", "goods_qty": 3},
+                ],
+            },
+            format="json",
+        ).json()["data"]["id"]
+        self.client.post(f"/api/outbound/dnlist/{dn1_id}/neworder/")
+
+        dn2_id = self.client.post(
+            "/api/outbound/dnlist/",
+            data={
+                "customer": "测试收货客户",
+                "items": [
+                    {"goods_code": "SKU-DN-001", "goods_qty": 6},
+                    {"goods_code": "SKU-DN-002", "goods_qty": 2},
+                ],
+            },
+            format="json",
+        ).json()["data"]["id"]
+        self.client.post(f"/api/outbound/dnlist/{dn2_id}/neworder/")
+
+        # 1. 查询候选发货单应有 2 张
+        cand_resp = self.client.get("/api/outbound/wavepick/candidates/").json()
+        self.assertEqual(cand_resp["code"], 2000)
+        self.assertEqual(len(cand_resp["data"]), 2)
+
+        # 2. 手动勾选这两张状态为 2 的新发货单生成波次（应自动配库生成拣货单并合并入波次）
+        wave_resp = self.client.post(
+            "/api/outbound/wavepick/",
+            data={"dn_ids": [dn1_id, dn2_id], "remark": "第一波手动合波"},
+            format="json",
+        ).json()
+        self.assertEqual(wave_resp["code"], 2000)
+        wave1_id = wave_resp["data"]["id"]
+        wave1_code = wave_resp["data"]["wave_code"]
+        self.assertEqual(wave_resp["data"]["dn_count"], 2)
+        self.assertEqual(wave_resp["data"]["sku_count"], 2)
+        self.assertEqual(wave_resp["data"]["total_pick_qty"], 15)
+
+        # 3. 测试解散波次 (cancel)：两张发货单应释放 wave_code=""，但保持 dn_status=3 待拣货状态
+        cancel_resp = self.client.post(f"/api/outbound/wavepick/{wave1_id}/cancel/").json()
+        self.assertEqual(cancel_resp["code"], 2000)
+        self.assertEqual(cancel_resp["data"]["wave_status"], 3)
+        self.assertEqual(DnList.objects.get(id=dn1_id).wave_code, "")
+        self.assertEqual(DnList.objects.get(id=dn1_id).dn_status, 3)
+
+        # 4. 使用智能组波 (auto_create) 重新将这两张待拣货发货单合并为新波次
+        auto_resp = self.client.post(
+            "/api/outbound/wavepick/auto_create/",
+            data={"max_orders": 10, "order_type": "multi_sku", "remark": "智能多品波次"},
+            format="json",
+        ).json()
+        self.assertEqual(auto_resp["code"], 2000)
+        wave2_id = auto_resp["data"]["id"]
+        wave2_code = auto_resp["data"]["wave_code"]
+        self.assertNotEqual(wave1_code, wave2_code)
+        self.assertEqual(auto_resp["data"]["dn_count"], 2)
+        self.assertEqual(auto_resp["data"]["total_pick_qty"], 15)
+
+        # 5. 查看波次详情 (view_detail)：验证库位汇总总拣视图 (summary_list) 与订单播种视图 (seeding_list)
+        detail_resp = self.client.get(f"/api/outbound/wavepick/{wave2_id}/view_detail/").json()
+        self.assertEqual(detail_resp["code"], 2000)
+        summary_list = detail_resp["data"]["summary_list"]
+        seeding_list = detail_resp["data"]["seeding_list"]
+        self.assertEqual(len(summary_list), 2)
+        self.assertEqual(len(seeding_list), 2)
+        sum_by_sku = {s["goods_code"]: s["total_pick_qty"] for s in summary_list}
+        self.assertEqual(sum_by_sku["SKU-DN-001"], 10)  # 4 + 6
+        self.assertEqual(sum_by_sku["SKU-DN-002"], 5)   # 3 + 2
+
+        # 6. 一步式确认波次拣货 (confirm_pick)：汇总全额拣出 -> 波次状态变 2(已完成)，两张发货单直接变为 4(已拣货)
+        confirm_resp = self.client.post(
+            f"/api/outbound/wavepick/{wave2_id}/confirm_pick/",
+            data={
+                "summaryData": [
+                    {"bin_name": "A-01-01", "goods_code": "SKU-DN-001", "picked_qty": 10},
+                    {"bin_name": "A-01-02", "goods_code": "SKU-DN-002", "picked_qty": 5},
+                ]
+            },
+            format="json",
+        ).json()
+        self.assertEqual(confirm_resp["code"], 2000)
+        self.assertEqual(confirm_resp["data"]["wave_status"], 2)
+        self.assertEqual(confirm_resp["data"]["total_picked_qty"], 15)
+
+        self.assertEqual(DnList.objects.get(id=dn1_id).dn_status, 4)
+        self.assertEqual(DnList.objects.get(id=dn2_id).dn_status, 4)
+
+        stock1 = StockList.objects.get(goods_code="SKU-DN-001")
+        stock2 = StockList.objects.get(goods_code="SKU-DN-002")
+        self.assertEqual(stock1.on_hand_stock, 10)
+        self.assertEqual(stock1.picked_stock, 10)
+        self.assertEqual(stock1.pick_stock, 0)
+        self.assertEqual(stock2.on_hand_stock, 10)
+        self.assertEqual(stock2.picked_stock, 5)
+        self.assertEqual(stock2.pick_stock, 0)

@@ -6,6 +6,9 @@
                     <el-form-item label="发货单号">
                         <el-input v-model.trim="formInline.dn_code" maxlength="60" clearable style="width: 160px" placeholder="请输入发货单号" />
                     </el-form-item>
+                    <el-form-item label="波次单号">
+                        <el-input v-model.trim="formInline.wave_code" maxlength="60" clearable style="width: 155px" placeholder="请输入波次单号" />
+                    </el-form-item>
                     <el-form-item label="库位名称">
                         <el-input v-model.trim="formInline.bin_name" maxlength="60" clearable style="width: 140px" placeholder="请输入库位名称" />
                     </el-form-item>
@@ -28,6 +31,12 @@
             <ly-table v-bind="tableBindProps" ref="tableref">
                 <template v-slot:topbar>
                     <el-button type="primary" plain icon="Refresh" @click="getData">刷新</el-button>
+                </template>
+                <template #wave_code="scope">
+                    <el-tag v-if="scope.row.wave_code" type="primary" effect="light" size="small">
+                        {{ scope.row.wave_code }}
+                    </el-tag>
+                    <span v-else style="color: #909399;">-</span>
                 </template>
                 <template #bin_name="scope">
                     <el-tag type="primary" effect="plain" size="small">{{ scope.row.bin_name }}</el-tag>
@@ -61,6 +70,7 @@ const tableref = ref<InstanceType<typeof LyTable> | null>(null)
 
 const formInline = ref<{
     dn_code?: string
+    wave_code?: string
     bin_name?: string
     goods_code?: string
     picking_status?: number
@@ -69,6 +79,7 @@ const formInline = ref<{
 
 const columns: CrudColumn[] = [
     { label: '发货单号', prop: 'dn_code', minWidth: '165', fixed: 'left' },
+    { label: '波次单号', prop: 'wave_code', minWidth: '150' },
     { label: '库位名称', prop: 'bin_name', minWidth: '130' },
     { label: '商品编码', prop: 'goods_code', minWidth: '140' },
     { label: '商品描述', prop: 'goods_desc', minWidth: '160' },

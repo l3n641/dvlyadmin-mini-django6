@@ -11,8 +11,13 @@ from rest_framework.decorators import action
 from apps.custom_model_viewset import CustomModelViewSet
 from apps.goods.models import Goods
 from apps.goods.views.serializers import generate_bar_code
-from apps.outbound.models import Customer, DispatchList, DnDetail, DnList, Driver, PickingList
-from apps.outbound.views.filters import DnDetailFilterSet, DnListFilterSet, PickingListFilterSet
+from apps.outbound.models import Customer, DispatchList, DnDetail, DnList, Driver, PickingList, WavePick
+from apps.outbound.views.filters import (
+    DnDetailFilterSet,
+    DnListFilterSet,
+    PickingListFilterSet,
+    WavePickFilterSet,
+)
 from apps.outbound.views.serializers import (
     CustomerSerializer,
     DispatchListSerializer,
@@ -20,6 +25,7 @@ from apps.outbound.views.serializers import (
     DnListSerializer,
     DriverSerializer,
     PickingListSerializer,
+    WavePickSerializer,
 )
 from apps.stock.models import QtyRecorder, StockBin
 from apps.stock.services import (
@@ -59,6 +65,39 @@ def _generate_dn_code() -> str:
         if suffix.isdigit():
             max_seq = max(max_seq, int(suffix))
     return f"{prefix}{max_seq + 1}"
+
+
+def _generate_wave_code() -> str:
+    """生成波次单号：WV{YYYYMMDD}{序号}"""
+    order_day = timezone.now().strftime("%Y%m%d")
+    prefix = f"WV{order_day}"
+    existing_codes = list(
+        WavePick.objects.filter(wave_code__startswith=prefix).values_list("wave_code", flat=True)
+    )
+    max_seq = 0
+    for code in existing_codes:
+        suffix = code[len(prefix):]
+        if suffix.isdigit():
+            max_seq = max(max_seq, int(suffix))
+    return f"{prefix}{max_seq + 1}"
+
+
+def _sync_wave_status_if_needed(wave_code: str) -> None:
+    """当波次内的某张发货单通过单笔拣货完成时，检查并同步波次整体完成状态"""
+    if not wave_code:
+        return
+    wave_obj = WavePick.objects.filter(wave_code=wave_code, is_delete=False).first()
+    if not wave_obj or wave_obj.wave_status != 1:
+        return
+    picks = list(PickingList.objects.filter(wave_code=wave_code, is_delete=False))
+    if not picks:
+        return
+    total_picked = sum(int(p.picked_qty or 0) for p in picks)
+    all_done = all(p.picking_status == 1 for p in picks)
+    wave_obj.total_picked_qty = total_picked
+    if all_done:
+        wave_obj.wave_status = 2
+    wave_obj.save(update_fields=["total_picked_qty", "wave_status", "update_datetime"])
 
 
 def _ensure_customer_exists(customer_name: str, creater: str, user=None) -> Customer:
@@ -804,6 +843,9 @@ class DnListViewSet(CustomModelViewSet):
             instance.dn_status = 4
             instance.save(update_fields=["dn_status", "update_datetime"])
 
+            if instance.wave_code:
+                _sync_wave_status_if_needed(instance.wave_code)
+
             sync_multiple_goods_stock(
                 affected_codes,
                 creater=creater,
@@ -1054,9 +1096,10 @@ class PickingListViewSet(CustomModelViewSet):
     create_serializer_class = PickingListSerializer
     update_serializer_class = PickingListSerializer
     filterset_class = PickingListFilterSet
-    search_fields = ["dn_code", "bin_name", "goods_code", "goods_desc", "creater"]
+    search_fields = ["dn_code", "wave_code", "bin_name", "goods_code", "goods_desc", "creater"]
     export_field_dict = {
         "dn_code": "发货单号",
+        "wave_code": "波次单号",
         "bin_name": "库位名称",
         "goods_code": "商品编码",
         "goods_desc": "商品描述",
@@ -1067,6 +1110,607 @@ class PickingListViewSet(CustomModelViewSet):
         "create_datetime": "创建时间",
         "update_datetime": "更新时间",
     }
+
+
+def _create_wave_from_dns(
+    target_dns: list[DnList],
+    remark: str,
+    creater: str,
+    auth_user,
+    request_user,
+) -> tuple[WavePick, list[str]]:
+    """
+    将选中的发货单（状态 2=新发货单 或 3=待拣货）组建为一个波次拣货单。
+    若发货单处于状态 2，先自动调用 _release_single_dn 分配库位库存生成 PickingList。
+    """
+    if not target_dns:
+        raise ValueError("请选择至少一张待组波的发货单")
+
+    already_waved = [d.dn_code for d in target_dns if d.wave_code]
+    if already_waved:
+        raise ValueError(f"发货单 {', '.join(already_waved)} 已加入波次，请勿重复组波")
+
+    invalid_status = [d.dn_code for d in target_dns if d.dn_status not in (2, 3)]
+    if invalid_status:
+        raise ValueError(f"发货单 {', '.join(invalid_status)} 状态不是新发货单或待拣货，无法加入波次")
+
+    all_affected_codes: list[str] = []
+    backorder_codes: list[str] = []
+    ready_dns: list[DnList] = []
+
+    for dn_obj in target_dns:
+        if dn_obj.dn_status == 2:
+            res = _release_single_dn(dn_obj, creater=creater, user=auth_user)
+            all_affected_codes.extend(res["affected_codes"])
+            if res["back_order_dn_code"]:
+                backorder_codes.append(res["back_order_dn_code"])
+            dn_obj.refresh_from_db()
+        if not dn_obj.is_delete and dn_obj.dn_status == 3:
+            has_pending_picks = PickingList.objects.filter(
+                dn_code=dn_obj.dn_code, picking_status=0, is_delete=False
+            ).exists()
+            if has_pending_picks:
+                ready_dns.append(dn_obj)
+
+    if all_affected_codes:
+        sync_multiple_goods_stock(
+            all_affected_codes,
+            creater=creater,
+            user=request_user,
+        )
+
+    if not ready_dns:
+        raise ValueError("所选发货单当前均无可用库位库存可分配，无法组建波次拣货单")
+
+    wave_code = _generate_wave_code()
+    ready_dn_codes = [d.dn_code for d in ready_dns]
+    ready_dn_ids = [d.id for d in ready_dns]
+
+    DnList.objects.filter(id__in=ready_dn_ids).update(
+        wave_code=wave_code,
+        update_datetime=timezone.now(),
+    )
+    PickingList.objects.filter(dn_code__in=ready_dn_codes, is_delete=False).update(
+        wave_code=wave_code,
+        update_datetime=timezone.now(),
+    )
+
+    wave_picks = list(
+        PickingList.objects.filter(wave_code=wave_code, is_delete=False)
+    )
+    total_pick_qty = sum(int(p.pick_qty or 0) for p in wave_picks)
+    total_picked_qty = sum(int(p.picked_qty or 0) for p in wave_picks)
+    sku_count = len({p.goods_code for p in wave_picks if p.goods_code})
+    customers = []
+    for d in ready_dns:
+        if d.customer and d.customer not in customers:
+            customers.append(d.customer)
+
+    wave_obj = WavePick.objects.create(
+        wave_code=wave_code,
+        wave_status=1,
+        dn_count=len(ready_dns),
+        sku_count=sku_count,
+        total_pick_qty=total_pick_qty,
+        total_picked_qty=total_picked_qty,
+        customer_summary="、".join(customers)[:500],
+        dn_codes_summary=",".join(ready_dn_codes)[:1000],
+        remark=remark[:255],
+        creater=creater,
+        creator=auth_user,
+    )
+    return wave_obj, backorder_codes
+
+
+class WavePickViewSet(CustomModelViewSet):
+    """
+    波次拣货接口（继承 apps.custom_model_viewset.CustomModelViewSet）
+    list: 查询波次拣货列表
+    create: 手动勾选发货单创建波次拣货单
+    auto_create: 按策略智能组建波次拣货单
+    candidates: 查询可加入波次的候选发货单（状态 2=新发货单 / 3=待拣货，未入波次）
+    view_detail: 获取波次详情（库位汇总总拣视图 + 订单播种分货视图）
+    confirm_pick: 一步式波次确认拣货（汇总总拣 + 自动分播，关联发货单直接推进至 4=已拣货）
+    cancel: 解散/取消波次（释放关联发货单）
+    destroy: 删除已取消或待拣货波次
+    """
+    queryset = WavePick.objects.filter(is_delete=False).select_related("creator").order_by("-create_datetime", "-id")
+    serializer_class = WavePickSerializer
+    create_serializer_class = WavePickSerializer
+    update_serializer_class = WavePickSerializer
+    filterset_class = WavePickFilterSet
+    search_fields = ["wave_code", "dn_codes_summary", "customer_summary", "remark", "creater"]
+    export_field_dict = {
+        "wave_code": "波次单号",
+        "wave_status_label": "波次状态",
+        "dn_count": "发货单数",
+        "sku_count": "商品种类数",
+        "total_pick_qty": "总待拣数量",
+        "total_picked_qty": "总已拣数量",
+        "dn_codes_summary": "关联发货单号",
+        "customer_summary": "关联客户",
+        "remark": "备注",
+        "creater": "创建人",
+        "create_datetime": "创建时间",
+        "update_datetime": "更新时间",
+    }
+
+    def create(self, request, *args, **kwargs):
+        """手动勾选发货单生成波次"""
+        dn_ids = request.data.get("dn_ids") or []
+        dn_codes = request.data.get("dn_codes") or []
+        remark = str(request.data.get("remark") or "").strip()
+
+        if not dn_ids and not dn_codes:
+            return ErrorResponse(msg="请选择需要加入波次的发货单")
+
+        creater = _get_operator_name(request)
+        auth_user = _get_auth_user(request)
+
+        with transaction.atomic():
+            qs = DnList.objects.select_for_update().filter(is_delete=False)
+            if dn_ids:
+                qs = qs.filter(id__in=dn_ids)
+            else:
+                qs = qs.filter(dn_code__in=dn_codes)
+            target_dns = list(qs.order_by("create_datetime", "id"))
+            try:
+                wave_obj, backorder_codes = _create_wave_from_dns(
+                    target_dns=target_dns,
+                    remark=remark,
+                    creater=creater,
+                    auth_user=auth_user,
+                    request_user=request.user,
+                )
+            except ValueError as exc:
+                return ErrorResponse(msg=str(exc))
+
+        msg = f"波次拣货单 {wave_obj.wave_code} 创建成功（共 {wave_obj.dn_count} 单，待拣 {wave_obj.total_pick_qty} 件）"
+        if backorder_codes:
+            msg += f"，库存不足部分已自动拆分欠货单：{', '.join(backorder_codes)}"
+        return DetailResponse(data=self.get_serializer(wave_obj).data, msg=msg)
+
+    @action(detail=False, methods=["post"])
+    def auto_create(self, request):
+        """按策略智能组建波次"""
+        try:
+            max_orders = int(request.data.get("max_orders") or 10)
+        except (TypeError, ValueError):
+            max_orders = 10
+        max_orders = max(1, min(max_orders, 100))
+
+        customer_filter = str(request.data.get("customer") or "").strip()
+        order_type = str(request.data.get("order_type") or "all").strip()  # all / single_sku / multi_sku
+        raw_inc_new = request.data.get("include_new_orders", True)
+        include_new_orders = (
+            raw_inc_new
+            if isinstance(raw_inc_new, bool)
+            else str(raw_inc_new).strip().lower() not in ("false", "0", "no")
+        )
+        remark = str(request.data.get("remark") or "").strip()
+
+        creater = _get_operator_name(request)
+        auth_user = _get_auth_user(request)
+
+        with transaction.atomic():
+            allowed_statuses = [2, 3] if include_new_orders else [3]
+            qs = (
+                DnList.objects.select_for_update()
+                .filter(is_delete=False, wave_code="", dn_status__in=allowed_statuses)
+                .order_by("create_datetime", "id")
+            )
+            if customer_filter:
+                qs = qs.filter(customer__icontains=customer_filter)
+
+            candidate_dns = list(qs)
+            if not candidate_dns:
+                return ErrorResponse(msg="当前没有符合组波条件的待处理发货单")
+
+            if order_type in ("single_sku", "multi_sku"):
+                dn_codes = [d.dn_code for d in candidate_dns]
+                sku_map: dict[str, set[str]] = defaultdict(set)
+                for row in DnDetail.objects.filter(dn_code__in=dn_codes, is_delete=False).values("dn_code", "goods_code"):
+                    sku_map[row["dn_code"]].add(row["goods_code"])
+                if order_type == "single_sku":
+                    candidate_dns = [d for d in candidate_dns if len(sku_map.get(d.dn_code, set())) == 1]
+                else:
+                    candidate_dns = [d for d in candidate_dns if len(sku_map.get(d.dn_code, set())) > 1]
+
+            target_dns = candidate_dns[:max_orders]
+            if not target_dns:
+                return ErrorResponse(msg="当前没有符合所选订单结构类型的候选发货单")
+
+            if not remark:
+                type_label = {"all": "综合组波", "single_sku": "一单一品组波", "multi_sku": "一单多品组波"}.get(order_type, "智能组波")
+                remark = f"智能组波（{type_label}）"
+
+            try:
+                wave_obj, backorder_codes = _create_wave_from_dns(
+                    target_dns=target_dns,
+                    remark=remark,
+                    creater=creater,
+                    auth_user=auth_user,
+                    request_user=request.user,
+                )
+            except ValueError as exc:
+                return ErrorResponse(msg=str(exc))
+
+        msg = f"智能组波成功：已生成波次 {wave_obj.wave_code}（包含 {wave_obj.dn_count} 单，共 {wave_obj.total_pick_qty} 件）"
+        if backorder_codes:
+            msg += f"，库存不足部分已拆分欠货单：{', '.join(backorder_codes)}"
+        return DetailResponse(data=self.get_serializer(wave_obj).data, msg=msg)
+
+    @action(detail=False, methods=["get"])
+    def candidates(self, request):
+        """获取可加入波次的候选发货单列表（状态 2=新发货单 或 3=待拣货 且未绑定波次）"""
+        dn_status = request.query_params.get("dn_status")
+        customer = str(request.query_params.get("customer") or "").strip()
+        keyword = str(request.query_params.get("keyword") or "").strip()
+
+        qs = DnList.objects.filter(is_delete=False, wave_code="", dn_status__in=[2, 3]).order_by("-create_datetime", "-id")
+        if dn_status in ("2", "3", 2, 3):
+            qs = qs.filter(dn_status=int(dn_status))
+        if customer:
+            qs = qs.filter(customer__icontains=customer)
+        if keyword:
+            qs = qs.filter(dn_code__icontains=keyword)
+
+        dns = list(qs[:100])
+        dn_codes = [d.dn_code for d in dns]
+        sku_map: dict[str, set[str]] = defaultdict(set)
+        qty_map: dict[str, int] = defaultdict(int)
+        for row in DnDetail.objects.filter(dn_code__in=dn_codes, is_delete=False).values("dn_code", "goods_code", "goods_qty"):
+            sku_map[row["dn_code"]].add(row["goods_code"])
+            qty_map[row["dn_code"]] += int(row["goods_qty"] or 0)
+
+        data = []
+        for d in dns:
+            item = DnListSerializer(d).data
+            item["sku_count"] = len(sku_map.get(d.dn_code, set()))
+            item["total_goods_qty"] = qty_map.get(d.dn_code, 0)
+            data.append(item)
+        return DetailResponse(data=data, msg="获取成功")
+
+    @action(detail=True, methods=["get"])
+    def view_detail(self, request, pk=None):
+        """查看波次详情（包含库位汇总总拣视图 + 订单播种分货视图）"""
+        instance = self.get_object()
+        dns = list(
+            DnList.objects.filter(wave_code=instance.wave_code, is_delete=False).order_by("dn_code")
+        )
+        dn_customer_map = {d.dn_code: d.customer for d in dns}
+        dn_status_map = {d.dn_code: d.dn_status for d in dns}
+
+        picks = list(
+            PickingList.objects.filter(wave_code=instance.wave_code, is_delete=False).order_by("bin_name", "goods_code", "dn_code", "id")
+        )
+        goods_codes = list({p.goods_code for p in picks if p.goods_code})
+        goods_meta_map = {}
+        if goods_codes:
+            for g in Goods.objects.filter(goods_code__in=goods_codes, is_delete=False):
+                img = str(g.goods_image or "").strip()
+                if not img and isinstance(g.goods_images, list) and g.goods_images:
+                    img = str(g.goods_images[0] or "").strip()
+                goods_meta_map[g.goods_code] = {
+                    "goods_desc": g.goods_desc or "",
+                    "goods_image": img,
+                }
+
+        # 1. 按 (bin_name, goods_code) 聚合的库位总拣清单
+        summary_groups: dict[tuple[str, str], dict] = {}
+        for p in picks:
+            key = (p.bin_name, p.goods_code)
+            meta = goods_meta_map.get(p.goods_code, {})
+            if key not in summary_groups:
+                summary_groups[key] = {
+                    "bin_name": p.bin_name,
+                    "goods_code": p.goods_code,
+                    "goods_desc": p.goods_desc or meta.get("goods_desc", ""),
+                    "goods_image": meta.get("goods_image", ""),
+                    "total_pick_qty": 0,
+                    "total_picked_qty": 0,
+                    "all_picked": True,
+                    "allocations": [],
+                }
+            grp = summary_groups[key]
+            grp["total_pick_qty"] += int(p.pick_qty or 0)
+            grp["total_picked_qty"] += int(p.picked_qty or 0)
+            if p.picking_status == 0:
+                grp["all_picked"] = False
+            grp["allocations"].append(
+                {
+                    "id": p.id,
+                    "dn_code": p.dn_code,
+                    "customer": dn_customer_map.get(p.dn_code, ""),
+                    "pick_qty": int(p.pick_qty or 0),
+                    "picked_qty": int(p.picked_qty or 0),
+                    "picking_status": p.picking_status,
+                    "t_code": p.t_code or "",
+                }
+            )
+
+        summary_list = []
+        for key in sorted(summary_groups.keys()):
+            grp = summary_groups[key]
+            grp["picking_status"] = 1 if grp.pop("all_picked") else 0
+            summary_list.append(grp)
+
+        # 2. 按发货单分组的订单播种分货清单
+        seeding_groups: dict[str, dict] = {}
+        for d in dns:
+            seeding_groups[d.dn_code] = {
+                "dn_id": d.id,
+                "dn_code": d.dn_code,
+                "customer": d.customer,
+                "dn_status": d.dn_status,
+                "total_pick_qty": 0,
+                "total_picked_qty": 0,
+                "items": [],
+            }
+        for p in picks:
+            meta = goods_meta_map.get(p.goods_code, {})
+            if p.dn_code not in seeding_groups:
+                seeding_groups[p.dn_code] = {
+                    "dn_id": "",
+                    "dn_code": p.dn_code,
+                    "customer": dn_customer_map.get(p.dn_code, ""),
+                    "dn_status": dn_status_map.get(p.dn_code, 3),
+                    "total_pick_qty": 0,
+                    "total_picked_qty": 0,
+                    "items": [],
+                }
+            s_grp = seeding_groups[p.dn_code]
+            s_grp["total_pick_qty"] += int(p.pick_qty or 0)
+            s_grp["total_picked_qty"] += int(p.picked_qty or 0)
+            s_grp["items"].append(
+                {
+                    "id": p.id,
+                    "bin_name": p.bin_name,
+                    "goods_code": p.goods_code,
+                    "goods_desc": p.goods_desc or meta.get("goods_desc", ""),
+                    "goods_image": meta.get("goods_image", ""),
+                    "pick_qty": int(p.pick_qty or 0),
+                    "picked_qty": int(p.picked_qty or 0),
+                    "picking_status": p.picking_status,
+                }
+            )
+
+        warehouse_obj = Warehouse.objects.filter(is_delete=False).order_by("-is_published", "-create_datetime").first()
+        return DetailResponse(
+            data={
+                "wave": WavePickSerializer(instance).data,
+                "dn_list": DnListSerializer(dns, many=True).data,
+                "summary_list": summary_list,
+                "seeding_list": list(seeding_groups.values()),
+                "picking_list": PickingListSerializer(picks, many=True).data,
+                "warehouse_detail": {
+                    "warehouse_name": warehouse_obj.warehouse_name if warehouse_obj else "",
+                    "warehouse_city": warehouse_obj.warehouse_city if warehouse_obj else "",
+                    "warehouse_address": warehouse_obj.warehouse_address if warehouse_obj else "",
+                    "warehouse_contact": warehouse_obj.warehouse_contact if warehouse_obj else "",
+                },
+            },
+            msg="获取成功",
+        )
+
+    @action(detail=True, methods=["post"])
+    def confirm_pick(self, request, pk=None):
+        """
+        一步式确认波次拣货完成（方案 A：汇总总拣 + 自动分播）
+        支持按 pickingData（逐笔分配明细）或 summaryData（按库位+商品汇总实拣数自动按单分摊）提交。
+        完成后所有关联发货单直接推进至 4=已拣货，波次推进至 2=已完成。
+        """
+        instance = self.get_object()
+        if instance.wave_status != 1:
+            return ErrorResponse(msg="当前波次不是待拣货状态")
+
+        raw_picking_data = request.data.get("pickingData")
+        raw_summary_data = request.data.get("summaryData")
+        creater = _get_operator_name(request)
+        auth_user = _get_auth_user(request)
+
+        with transaction.atomic():
+            locked_wave = WavePick.objects.select_for_update().get(id=instance.id)
+            if locked_wave.wave_status != 1:
+                return ErrorResponse(msg="当前波次不是待拣货状态")
+
+            pending_picks = list(
+                PickingList.objects.select_for_update()
+                .filter(wave_code=locked_wave.wave_code, picking_status=0, is_delete=False)
+                .order_by("bin_name", "goods_code", "dn_code", "id")
+            )
+            if not pending_picks:
+                return ErrorResponse(msg="当前波次没有待拣货的明细记录")
+
+            # 解析每个 PickingList.id 对应的实拣数量
+            allocated_by_pick_id: dict[str, int] = {}
+
+            if isinstance(raw_picking_data, list) and len(raw_picking_data) > 0:
+                for row in raw_picking_data:
+                    if not isinstance(row, dict) or not row.get("id"):
+                        continue
+                    try:
+                        allocated_by_pick_id[str(row["id"])] = int(row.get("picked_qty") or 0)
+                    except (TypeError, ValueError):
+                        return ErrorResponse(msg="拣货数量必须为整数")
+
+            if isinstance(raw_summary_data, list) and len(raw_summary_data) > 0:
+                summary_qty_map: dict[tuple[str, str], int] = {}
+                for row in raw_summary_data:
+                    if not isinstance(row, dict):
+                        continue
+                    b_name = str(row.get("bin_name") or "").strip()
+                    g_code = str(row.get("goods_code") or "").strip()
+                    if not b_name or not g_code:
+                        continue
+                    try:
+                        summary_qty_map[(b_name, g_code)] = int(row.get("picked_qty") or 0)
+                    except (TypeError, ValueError):
+                        return ErrorResponse(msg="汇总拣货数量必须为整数")
+
+                grouped_picks: dict[tuple[str, str], list[PickingList]] = defaultdict(list)
+                for p in pending_picks:
+                    grouped_picks[(p.bin_name, p.goods_code)].append(p)
+
+                for key, grp_picks in grouped_picks.items():
+                    if key not in summary_qty_map:
+                        continue
+                    group_max = sum(int(p.pick_qty or 0) for p in grp_picks)
+                    group_input = summary_qty_map[key]
+                    if group_input < 0 or group_input > group_max:
+                        return ErrorResponse(
+                            msg=f"库位 {key[0]} 商品 {key[1]} 的汇总实拣数量需在 0 ~ {group_max} 之间"
+                        )
+                    # 若前端未单独指定该组内每条 pickingData，或者汇总值与明细之和不一致，则按订单顺序自动分摊
+                    explicit_sum = sum(
+                        allocated_by_pick_id.get(str(p.id), int(p.pick_qty or 0)) for p in grp_picks
+                    )
+                    if not all(str(p.id) in allocated_by_pick_id for p in grp_picks) or explicit_sum != group_input:
+                        rem = group_input
+                        for p in grp_picks:
+                            take = min(rem, int(p.pick_qty or 0))
+                            allocated_by_pick_id[str(p.id)] = take
+                            rem -= take
+
+            picked_by_dn_goods: dict[tuple[str, str], int] = defaultdict(int)
+            affected_codes = set()
+            affected_dn_codes = set()
+
+            for p_item in pending_picks:
+                actual_picked = allocated_by_pick_id.get(str(p_item.id), int(p_item.pick_qty or 0))
+                if actual_picked < 0:
+                    return ErrorResponse(msg=f"商品 {p_item.goods_code} 的拣货数量不能小于 0")
+                if actual_picked > int(p_item.pick_qty or 0):
+                    return ErrorResponse(
+                        msg=f"发货单 {p_item.dn_code} 库位 {p_item.bin_name} 商品 {p_item.goods_code} 实拣数不能超过待拣数({p_item.pick_qty})"
+                    )
+
+                bin_qs = StockBin.objects.select_for_update().filter(is_delete=False)
+                stock_bin = None
+                if p_item.t_code:
+                    stock_bin = bin_qs.filter(
+                        t_code=p_item.t_code,
+                        bin_name=p_item.bin_name,
+                        goods_code=p_item.goods_code,
+                    ).first()
+                    if not stock_bin:
+                        stock_bin = bin_qs.filter(id=p_item.t_code).first()
+                if not stock_bin:
+                    stock_bin = bin_qs.filter(
+                        bin_name=p_item.bin_name,
+                        goods_code=p_item.goods_code,
+                    ).first()
+
+                if stock_bin:
+                    stock_bin.goods_qty = max(0, int(stock_bin.goods_qty or 0) - actual_picked)
+                    stock_bin.pick_qty = max(0, int(stock_bin.pick_qty or 0) - int(p_item.pick_qty or 0))
+                    stock_bin.picked_qty = int(stock_bin.picked_qty or 0) + actual_picked
+                    stock_bin.save()
+
+                    QtyRecorder.objects.create(
+                        bin_name=stock_bin.bin_name,
+                        goods_code=stock_bin.goods_code,
+                        goods_desc=stock_bin.goods_desc or p_item.goods_desc or "",
+                        goods_qty=-actual_picked,
+                        store_code=f"{locked_wave.wave_code}/{p_item.dn_code}",
+                        mode_code="WAVE_PICK",
+                        creater=creater,
+                        creator=auth_user,
+                    )
+                    upsert_daily_cyclecount(
+                        bin_name=stock_bin.bin_name,
+                        goods_code=stock_bin.goods_code,
+                        goods_qty=stock_bin.goods_qty,
+                        creater=creater,
+                        user=request.user,
+                    )
+
+                p_item.picked_qty = actual_picked
+                p_item.picking_status = 1
+                p_item.save(update_fields=["picked_qty", "picking_status", "update_datetime"])
+
+                picked_by_dn_goods[(p_item.dn_code, p_item.goods_code)] += actual_picked
+                affected_codes.add(p_item.goods_code)
+                affected_dn_codes.add(p_item.dn_code)
+
+            wave_dns = list(
+                DnList.objects.select_for_update().filter(wave_code=locked_wave.wave_code, is_delete=False)
+            )
+            for dn_obj in wave_dns:
+                affected_dn_codes.add(dn_obj.dn_code)
+                if dn_obj.dn_status == 3:
+                    dn_obj.dn_status = 4
+                    dn_obj.save(update_fields=["dn_status", "update_datetime"])
+
+            dn_details = list(
+                DnDetail.objects.select_for_update().filter(
+                    dn_code__in=affected_dn_codes, is_delete=False
+                )
+            )
+            for detail in dn_details:
+                affected_codes.add(detail.goods_code)
+                add_qty = picked_by_dn_goods.get((detail.dn_code, detail.goods_code), 0)
+                if add_qty > 0:
+                    detail.picked_qty = int(detail.picked_qty or 0) + add_qty
+                detail.pick_qty = 0
+                if detail.dn_status == 3:
+                    detail.dn_status = 4
+                detail.save(update_fields=["picked_qty", "pick_qty", "dn_status", "update_datetime"])
+
+            all_wave_picks = PickingList.objects.filter(wave_code=locked_wave.wave_code, is_delete=False)
+            locked_wave.total_picked_qty = sum(int(p.picked_qty or 0) for p in all_wave_picks)
+            locked_wave.wave_status = 2
+            locked_wave.save(update_fields=["total_picked_qty", "wave_status", "update_datetime"])
+
+            sync_multiple_goods_stock(
+                affected_codes,
+                creater=creater,
+                user=request.user,
+            )
+
+        return DetailResponse(
+            data=self.get_serializer(locked_wave).data,
+            msg=f"波次 {locked_wave.wave_code} 确认拣货完成，关联的 {locked_wave.dn_count} 张发货单已全部更新为已拣货",
+        )
+
+    @action(detail=True, methods=["post"])
+    def cancel(self, request, pk=None):
+        """解散/取消波次（释放关联发货单回独立待拣货状态）"""
+        instance = self.get_object()
+        if instance.wave_status != 1:
+            return ErrorResponse(msg="仅待拣货状态的波次允许解散")
+
+        with transaction.atomic():
+            DnList.objects.filter(wave_code=instance.wave_code, is_delete=False).update(
+                wave_code="",
+                update_datetime=timezone.now(),
+            )
+            PickingList.objects.filter(wave_code=instance.wave_code, is_delete=False).update(
+                wave_code="",
+                update_datetime=timezone.now(),
+            )
+            instance.wave_status = 3
+            instance.save(update_fields=["wave_status", "update_datetime"])
+
+        return DetailResponse(data=self.get_serializer(instance).data, msg="波次已解散，关联发货单已释放")
+
+    def destroy(self, request, *args, **kwargs):
+        instance_qs = self.get_object_list()
+        if instance_qs.filter(wave_status=2).exists():
+            return ErrorResponse(msg="已完成的波次拣货单不允许删除")
+
+        wave_codes = list(instance_qs.values_list("wave_code", flat=True))
+        with transaction.atomic():
+            DnList.objects.filter(wave_code__in=wave_codes, is_delete=False).update(
+                wave_code="",
+                update_datetime=timezone.now(),
+            )
+            PickingList.objects.filter(wave_code__in=wave_codes, is_delete=False).update(
+                wave_code="",
+                update_datetime=timezone.now(),
+            )
+            instance_qs.update(is_delete=True, wave_status=3)
+        return DetailResponse(data=[], msg="删除波次成功")
 
 
 class CustomerViewSet(CustomModelViewSet):

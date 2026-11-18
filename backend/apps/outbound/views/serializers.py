@@ -6,7 +6,7 @@
 from rest_framework import serializers
 
 from apps.goods.models import Goods
-from apps.outbound.models import Customer, DispatchList, DnDetail, DnList, Driver, PickingList
+from apps.outbound.models import Customer, DispatchList, DnDetail, DnList, Driver, PickingList, WavePick
 from utils.serializers import CustomModelSerializer
 
 DN_STATUS_LABEL_MAP = {
@@ -21,6 +21,12 @@ DN_STATUS_LABEL_MAP = {
 PICKING_STATUS_LABEL_MAP = {
     0: "待拣货",
     1: "已拣货",
+}
+
+WAVE_STATUS_LABEL_MAP = {
+    1: "待拣货",
+    2: "已完成",
+    3: "已取消",
 }
 
 
@@ -148,5 +154,18 @@ class DispatchListSerializer(BaseOutboundSerializer):
 
     class Meta:
         model = DispatchList
+        fields = "__all__"
+        read_only_fields = ["id"]
+
+
+class WavePickSerializer(BaseOutboundSerializer):
+    """波次拣货-序列化器"""
+    wave_status_label = serializers.SerializerMethodField(read_only=True)
+
+    def get_wave_status_label(self, obj):
+        return WAVE_STATUS_LABEL_MAP.get(obj.wave_status, "未知状态")
+
+    class Meta:
+        model = WavePick
         fields = "__all__"
         read_only_fields = ["id"]

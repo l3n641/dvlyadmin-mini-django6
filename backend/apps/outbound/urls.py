@@ -13,6 +13,7 @@ from apps.outbound.views.dn import (
     DnListViewSet,
     DriverViewSet,
     PickingListViewSet,
+    WavePickViewSet,
 )
 from apps.outbound.views.options import OutboundGoodsSearchAPIView, OutboundOptionsAPIView
 
@@ -20,6 +21,7 @@ outbound_router = routers.SimpleRouter()
 outbound_router.register(r"dnlist", DnListViewSet)
 outbound_router.register(r"dndetail", DnDetailViewSet)
 outbound_router.register(r"pickinglist", PickingListViewSet)
+outbound_router.register(r"wavepick", WavePickViewSet)
 outbound_router.register(r"customer", CustomerViewSet)
 outbound_router.register(r"driver", DriverViewSet)
 outbound_router.register(r"dispatchlist", DispatchListViewSet)

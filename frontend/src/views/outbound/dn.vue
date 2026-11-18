@@ -4,13 +4,16 @@
             <lySearchBar :model="formInline" @search="search" @reset="handleReset">
                 <template #default>
                     <el-form-item label="发货单号">
-                        <el-input v-model.trim="formInline.dn_code" maxlength="60" clearable style="width: 170px" placeholder="请输入发货单号" />
+                        <el-input v-model.trim="formInline.dn_code" maxlength="60" clearable style="width: 165px" placeholder="请输入发货单号" />
+                    </el-form-item>
+                    <el-form-item label="波次单号">
+                        <el-input v-model.trim="formInline.wave_code" maxlength="60" clearable style="width: 155px" placeholder="请输入波次单号" />
                     </el-form-item>
                     <el-form-item label="客户">
-                        <el-input v-model.trim="formInline.customer" maxlength="60" clearable style="width: 150px" placeholder="请输入客户名称" />
+                        <el-input v-model.trim="formInline.customer" maxlength="60" clearable style="width: 145px" placeholder="请输入客户名称" />
                     </el-form-item>
                     <el-form-item label="状态">
-                        <el-select v-model="formInline.dn_status" clearable placeholder="全部状态" style="width: 130px" @change="search">
+                        <el-select v-model="formInline.dn_status" clearable placeholder="全部状态" style="width: 125px" @change="search">
                             <el-option :value="1" label="预发货单" />
                             <el-option :value="2" label="新发货单" />
                             <el-option :value="3" label="待拣货" />
@@ -20,13 +23,13 @@
                         </el-select>
                     </el-form-item>
                     <el-form-item label="订单类型">
-                        <el-select v-model="formInline.back_order_label" clearable placeholder="全部类型" style="width: 120px" @change="search">
+                        <el-select v-model="formInline.back_order_label" clearable placeholder="全部类型" style="width: 115px" @change="search">
                             <el-option :value="false" label="正常订单" />
                             <el-option :value="true" label="欠货订单" />
                         </el-select>
                     </el-form-item>
                     <el-form-item label="创建人">
-                        <el-input v-model.trim="formInline.creater" maxlength="60" clearable style="width: 120px" placeholder="请输入创建人" />
+                        <el-input v-model.trim="formInline.creater" maxlength="60" clearable style="width: 115px" placeholder="请输入创建人" />
                     </el-form-item>
                 </template>
             </lySearchBar>
@@ -35,6 +38,16 @@
             <ly-table v-bind="tableBindProps" ref="tableref" @selection-change="selectionChange">
                 <template v-slot:topbar>
                     <el-button type="primary" icon="Plus" @click="handleAddClick" v-auth="'Create'">新增发货单</el-button>
+                    <el-button
+                        type="warning"
+                        plain
+                        icon="Files"
+                        :disabled="selection.length === 0"
+                        @click="handleCreateWaveFromSelection"
+                        v-auth="'CreateWave'"
+                    >
+                        勾选生成波次
+                    </el-button>
                     <el-button
                         type="success"
                         plain
@@ -63,6 +76,17 @@
                             欠货
                         </el-tag>
                     </div>
+                </template>
+                <template #wave_code="scope">
+                    <el-tag
+                        v-if="scope.row.wave_code"
+                        type="primary"
+                        effect="light"
+                        size="small"
+                    >
+                        {{ scope.row.wave_code }}
+                    </el-tag>
+                    <span v-else style="color: #909399;">-</span>
                 </template>
                 <template #total_weight="scope">
                     {{ Number(scope.row.total_weight || 0).toFixed(4) }}
@@ -145,6 +169,7 @@
         <dnPickedDialog ref="pickedDialogRef" v-if="isPickedVisible" @refresh="getData" @closed="isPickedVisible = false" />
         <dnDispatchDialog ref="dispatchDialogRef" v-if="isDispatchVisible" @refresh="getData" @closed="isDispatchVisible = false" />
         <dnPodDialog ref="podDialogRef" v-if="isPodVisible" @refresh="getData" @closed="isPodVisible = false" />
+        <waveViewPrintDialog ref="waveViewDialogRef" v-if="isWaveViewVisible" @closed="isWaveViewVisible = false" />
     </div>
 </template>
 
@@ -164,6 +189,7 @@ import dnPickingPrintDialog from './components/dnPickingPrintDialog.vue'
 import dnPickedDialog from './components/dnPickedDialog.vue'
 import dnDispatchDialog from './components/dnDispatchDialog.vue'
 import dnPodDialog from './components/dnPodDialog.vue'
+import waveViewPrintDialog from './components/waveViewPrintDialog.vue'
 
 const route = useRoute()
 const userState = useUserState()
@@ -176,6 +202,7 @@ const isPlPrintVisible = ref(false)
 const isPickedVisible = ref(false)
 const isDispatchVisible = ref(false)
 const isPodVisible = ref(false)
+const isWaveViewVisible = ref(false)
 
 const tableref = ref<InstanceType<typeof LyTable> | null>(null)
 const saveDialogRef = ref<InstanceType<typeof dnSaveDialog> | null>(null)
@@ -184,10 +211,12 @@ const plPrintDialogRef = ref<InstanceType<typeof dnPickingPrintDialog> | null>(n
 const pickedDialogRef = ref<InstanceType<typeof dnPickedDialog> | null>(null)
 const dispatchDialogRef = ref<InstanceType<typeof dnDispatchDialog> | null>(null)
 const podDialogRef = ref<InstanceType<typeof dnPodDialog> | null>(null)
+const waveViewDialogRef = ref<InstanceType<typeof waveViewPrintDialog> | null>(null)
 const selection = ref<DnListItem[]>([])
 
 const formInline = ref<{
     dn_code?: string
+    wave_code?: string
     customer?: string
     dn_status?: number
     back_order_label?: boolean
@@ -195,8 +224,9 @@ const formInline = ref<{
 }>({})
 
 const columns: CrudColumn[] = [
-    { label: '发货单号', prop: 'dn_code', minWidth: '170', fixed: 'left' },
+    { label: '发货单号', prop: 'dn_code', minWidth: '165', fixed: 'left' },
     { label: '状态', prop: 'dn_status', width: '130' },
+    { label: '波次单号', prop: 'wave_code', width: '150' },
     { label: '总重量(kg)', prop: 'total_weight', width: '115' },
     { label: '总体积(m³)', prop: 'total_volume', width: '115' },
     { label: '总金额', prop: 'total_cost', width: '105' },
@@ -273,6 +303,49 @@ const handlePrintPickingList = (row: DnListItem) => {
     nextTick(() => {
         plPrintDialogRef.value?.open(row.id)
     })
+}
+
+const handleCreateWaveFromSelection = () => {
+    if (selection.value.length === 0) {
+        ElMessage.warning('请先勾选需要加入波次的发货单')
+        return
+    }
+    const invalidStatus = selection.value.filter((item) => item.dn_status !== 2 && item.dn_status !== 3)
+    if (invalidStatus.length > 0) {
+        ElMessage.warning('仅“新发货单”或“待拣货”状态的发货单可生成波次拣货')
+        return
+    }
+    const alreadyWaved = selection.value.filter((item) => Boolean(item.wave_code))
+    if (alreadyWaved.length > 0) {
+        ElMessage.warning(`发货单 ${alreadyWaved.map((d) => d.dn_code).join(', ')} 已绑定波次，请勿重复组波`)
+        return
+    }
+
+    ElMessageBox.prompt(
+        `已选 ${selection.value.length} 张发货单，确认合并生成波次拣货单吗？（可填写波次备注）`,
+        '生成波次拣货',
+        {
+            confirmButtonText: '确认生成波次',
+            cancelButtonText: '取消',
+            inputPlaceholder: '选填：波次备注（如 A区上午第一波）',
+        }
+    ).then(async ({ value }) => {
+        const res = await api.waveCreate({
+            dn_ids: selection.value.map((item) => item.id),
+            remark: (value || '').trim(),
+        })
+        if (res.code === 2000 && res.data) {
+            ElMessage.success(res.msg || '波次创建成功')
+            getData()
+            const waveId = res.data.id
+            isWaveViewVisible.value = true
+            nextTick(() => {
+                waveViewDialogRef.value?.open(waveId, 'summary')
+            })
+        } else {
+            ElMessage.error(res.msg || '生成波次失败')
+        }
+    }).catch(() => {})
 }
 
 const handleNewOrder = (row: DnListItem) => {

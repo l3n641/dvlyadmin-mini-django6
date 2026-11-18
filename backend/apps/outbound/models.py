@@ -75,6 +75,7 @@ class DnList(CoreModel):
     creater = models.CharField(max_length=255, blank=True, default="", verbose_name="创建人", help_text="创建人")
     bar_code = models.CharField(max_length=255, blank=True, default="", verbose_name="条码标识", help_text="条码标识")
     back_order_label = models.BooleanField(default=False, db_index=True, verbose_name="欠货标识", help_text="是否欠货订单")
+    wave_code = models.CharField(max_length=255, blank=True, default="", db_index=True, verbose_name="波次单号", help_text="关联波次拣货单号")
     transportation_fee = models.JSONField(default=dict, blank=True, verbose_name="预估运费", help_text="预估运费")
     is_delete = models.BooleanField(default=False, verbose_name="是否逻辑删除", help_text="是否逻辑删除")
 
@@ -131,10 +132,35 @@ class PickingList(CoreModel):
     picked_qty = models.BigIntegerField(default=0, verbose_name="已拣货数量", help_text="已拣货数量")
     creater = models.CharField(max_length=255, blank=True, default="", verbose_name="创建人", help_text="创建人")
     t_code = models.CharField(max_length=255, blank=True, default="", verbose_name="事务编码", help_text="关联库位库存编码")
+    wave_code = models.CharField(max_length=255, blank=True, default="", db_index=True, verbose_name="波次单号", help_text="关联波次拣货单号")
     is_delete = models.BooleanField(default=False, verbose_name="是否逻辑删除", help_text="是否逻辑删除")
 
     class Meta:
         db_table = "picking_list"
         verbose_name = "拣货单明细"
+        verbose_name_plural = verbose_name
+        ordering = ("-create_datetime", "-id")
+
+
+class WavePick(CoreModel):
+    """
+    波次拣货主表模型
+    wave_status: 1=待拣货, 2=已完成, 3=已取消
+    """
+    wave_code = models.CharField(max_length=255, unique=True, verbose_name="波次单号", help_text="波次单号")
+    wave_status = models.SmallIntegerField(default=1, db_index=True, verbose_name="波次状态", help_text="波次状态: 1=待拣货, 2=已完成, 3=已取消")
+    dn_count = models.BigIntegerField(default=0, verbose_name="发货单数", help_text="包含发货单数量")
+    sku_count = models.BigIntegerField(default=0, verbose_name="商品种类数", help_text="包含商品SKU种类数")
+    total_pick_qty = models.BigIntegerField(default=0, verbose_name="总待拣数量", help_text="波次总待拣货数量")
+    total_picked_qty = models.BigIntegerField(default=0, verbose_name="总已拣数量", help_text="波次总已拣货数量")
+    customer_summary = models.CharField(max_length=500, blank=True, default="", verbose_name="关联客户", help_text="关联客户汇总")
+    dn_codes_summary = models.CharField(max_length=1000, blank=True, default="", verbose_name="关联发货单", help_text="关联发货单号汇总")
+    remark = models.CharField(max_length=255, blank=True, default="", verbose_name="备注", help_text="备注")
+    creater = models.CharField(max_length=255, blank=True, default="", verbose_name="创建人", help_text="创建人")
+    is_delete = models.BooleanField(default=False, verbose_name="是否逻辑删除", help_text="是否逻辑删除")
+
+    class Meta:
+        db_table = "wave_pick"
+        verbose_name = "波次拣货"
         verbose_name_plural = verbose_name
         ordering = ("-create_datetime", "-id")
