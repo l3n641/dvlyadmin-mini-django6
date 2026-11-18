@@ -130,7 +130,6 @@ def sync_goods_stock(
     bins = StockBin.objects.filter(
         goods_code=goods_code,
         is_delete=False,
-        goods_qty__gt=0,
     )
     on_hand_stock = 0
     pick_stock = 0
@@ -144,11 +143,12 @@ def sync_goods_stock(
     first_bin_desc = ""
     for b in bins:
         qty = int(b.goods_qty or 0)
-        on_hand_stock += qty
-        pick_stock += int(b.pick_qty or 0)
-        picked_stock += int(b.picked_qty or 0)
-        bucket = get_bin_property_bucket(b.bin_property)
-        buckets[bucket] += qty
+        pick_stock += max(0, int(b.pick_qty or 0))
+        picked_stock += max(0, int(b.picked_qty or 0))
+        if qty > 0:
+            on_hand_stock += qty
+            bucket = get_bin_property_bucket(b.bin_property)
+            buckets[bucket] += qty
         if not first_bin_desc and b.goods_desc:
             first_bin_desc = b.goods_desc
 
@@ -184,21 +184,57 @@ def sync_goods_stock(
             remaining = max(0, int(d.goods_actual_qty or 0) - int(d.sorted_qty or 0))
             sorted_stock += remaining
 
+    dn_stock = 0
+    ordered_stock = 0
+    back_order_stock = 0
+    dn_desc = ""
+    try:
+        from apps.outbound.models import DnDetail, DnList
+
+        active_dn_status_map = dict(
+            DnList.objects.filter(is_delete=False).values_list("dn_code", "dn_status")
+        )
+        dn_details = DnDetail.objects.filter(
+            goods_code=goods_code,
+            is_delete=False,
+            dn_code__in=active_dn_status_map.keys(),
+        )
+        for d in dn_details:
+            status = active_dn_status_map.get(d.dn_code, d.dn_status)
+            if not dn_desc and d.goods_desc:
+                dn_desc = d.goods_desc
+            d_qty = max(0, int(d.goods_qty or 0))
+            if status == 1:
+                dn_stock += d_qty
+            elif status == 2:
+                ordered_stock += d_qty
+                if d.back_order_label:
+                    back_order_stock += d_qty
+    except Exception:
+        existing_tmp = StockList.objects.filter(goods_code=goods_code).first()
+        if existing_tmp:
+            dn_stock = existing_tmp.dn_stock
+            ordered_stock = existing_tmp.ordered_stock
+            back_order_stock = existing_tmp.back_order_stock
+
     existing = StockList.objects.filter(goods_code=goods_code).first()
     resolved_desc, resolved_sup = _resolve_goods_meta(
         goods_code,
-        goods_desc or first_bin_desc or asn_desc or (existing.goods_desc if existing else ""),
+        goods_desc or first_bin_desc or asn_desc or dn_desc or (existing.goods_desc if existing else ""),
         supplier or asn_supplier or (existing.supplier if existing else ""),
     )
 
-    ordered_stock = existing.ordered_stock if existing else 0
-    dn_stock = existing.dn_stock if existing else 0
-    back_order_stock = existing.back_order_stock if existing else 0
+    can_order_stock = max(0, buckets["can_order_stock"] - pick_stock - ordered_stock)
+    total_qty = on_hand_stock + picked_stock + asn_stock + pre_load_stock + pre_sort_stock + sorted_stock
 
-    can_order_stock = max(0, buckets["can_order_stock"] - ordered_stock)
-    total_qty = on_hand_stock + asn_stock + pre_load_stock + pre_sort_stock + sorted_stock
-
-    if not existing and total_qty == 0 and on_hand_stock == 0:
+    if (
+        not existing
+        and total_qty == 0
+        and on_hand_stock == 0
+        and dn_stock == 0
+        and ordered_stock == 0
+        and back_order_stock == 0
+    ):
         return None
 
     defaults = {
