@@ -31,6 +31,14 @@ from rest_framework_simplejwt.authentication import JWTAuthentication
 from utils.streamingmedia_response import streamingmedia_serve
 from mysystem.views.login import LoginView,CaptchaView
 from mysystem.views.frontend import h5web
+from apps.product_crawl.views.extension import (
+    ExtensionCategoriesAPIView,
+    ExtensionCollectAPIView,
+    ExtensionProductGroupsAPIView,
+    ExtensionSessionAPIView,
+    ExtensionSizeChartDetailAPIView,
+    ExtensionSizeChartListAPIView,
+)
 
 urlpatterns = [
     path('static/<path:path>', serve, {'document_root': settings.STATIC_ROOT},),  # 处理静态文件
@@ -56,6 +64,21 @@ urlpatterns += [
     path('api/inbound/', include('apps.inbound.urls')),
     path('api/outbound/', include('apps.outbound.urls')),
     path('api/stock/', include('apps.stock.urls')),
+    path('api/product_crawl/', include('apps.product_crawl.urls')),
+    # 浏览器采集插件 (chrome_extension) 兼容直连路由
+    path('api/session', ExtensionSessionAPIView.as_view(), name='ext_session_compat'),
+    path('api/product_category_all', ExtensionCategoriesAPIView.as_view(), name='ext_category_compat'),
+    path('api/product_group_all', ExtensionProductGroupsAPIView.as_view(), name='ext_group_compat'),
+    path('api/size_chart_all', ExtensionSizeChartListAPIView.as_view(), name='ext_size_chart_all_compat'),
+    path('api/size_chart/<str:chart_id>', ExtensionSizeChartDetailAPIView.as_view(), name='ext_size_chart_detail_compat'),
+    path('api/yiwugo_cn_collection', ExtensionCollectAPIView.as_view(), name='ext_yiwugo_cn_compat'),
+    path('api/yiwugo_en_collection', ExtensionCollectAPIView.as_view(), name='ext_yiwugo_en_compat'),
+    path('api/collection_product_alibaba', ExtensionCollectAPIView.as_view(), name='ext_alibaba_compat'),
+    path('api/collection_product_alibaba_new', ExtensionCollectAPIView.as_view(), name='ext_alibaba_new_compat'),
+    path('api/collection_product_aliexpress', ExtensionCollectAPIView.as_view(), name='ext_aliexpress_compat'),
+    path('api/collection_product_pingduoduo', ExtensionCollectAPIView.as_view(), name='ext_pdd_compat'),
+    path('api/collection_product_vvic', ExtensionCollectAPIView.as_view(), name='ext_vvic_compat'),
+    path('api/collection_product_vova', ExtensionCollectAPIView.as_view(), name='ext_vova_compat'),
     path('api/token/', LoginView.as_view(), name='token_obtain_pair'),
     path('api/token/refresh/', TokenRefreshView.as_view(), name='token_refresh'),
     path('api/captcha/', CaptchaView.as_view()),

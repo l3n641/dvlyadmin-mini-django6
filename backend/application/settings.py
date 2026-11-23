@@ -57,6 +57,7 @@ INSTALLED_APPS = [
     'apps.inbound',
     'apps.stock',
     'apps.outbound',
+    'apps.product_crawl',
 ]
 
 MIDDLEWARE = [

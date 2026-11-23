@@ -27,6 +27,7 @@ export interface Goods extends BaseModel {
     goods_color: string
     goods_shape: string
     goods_specs: string
+    spec_attrs?: Record<string, string>
     goods_origin: string
     safety_stock: number
     goods_cost: number

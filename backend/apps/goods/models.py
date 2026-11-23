@@ -156,6 +156,7 @@ class Goods(CoreModel):
     goods_color = models.CharField(max_length=255, blank=True, default="", verbose_name="商品颜色", help_text="商品颜色")
     goods_shape = models.CharField(max_length=255, blank=True, default="", verbose_name="商品形状", help_text="商品形状")
     goods_specs = models.CharField(max_length=255, verbose_name="商品规格", help_text="商品规格")
+    spec_attrs = models.JSONField(default=dict, blank=True, verbose_name="变体属性键值", help_text="结构化多维变体属性键值对（供多平台刊登），如 {'颜色': '黑色', '插头': '欧规'}")
     goods_origin = models.CharField(max_length=255, verbose_name="商品产地", help_text="商品产地")
     safety_stock = models.BigIntegerField(default=0, verbose_name="安全库存", help_text="安全库存")
     goods_cost = models.FloatField(default=0, verbose_name="商品成本", help_text="商品成本")

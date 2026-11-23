@@ -38,6 +38,28 @@ export const CustomStaticRoutes: RouteRecordRaw[] = [
             hidden: true,
 		}
 	},
+	{
+		path: "/crawlProduct/add",
+		name: "crawlProductAdd",
+		component: () => import('@/views/productCrawl/crawlProduct/crawlProductEdit.vue'),
+		meta: {
+			title: "新增采集商品",
+			requireAuth: true,
+			hidden: false,
+			isKeepAlive: false,
+		},
+	},
+	{
+		path: "/crawlProduct/edit/:id",
+		name: "crawlProductEdit",
+		component: () => import('@/views/productCrawl/crawlProduct/crawlProductEdit.vue'),
+		meta: {
+			title: "编辑采集商品",
+			requireAuth: true,
+			hidden: false,
+			isKeepAlive: false,
+		},
+	},
 ]
 
 // 404路由
