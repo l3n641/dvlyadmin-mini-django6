@@ -65,6 +65,7 @@ urlpatterns += [
     path('api/outbound/', include('apps.outbound.urls')),
     path('api/stock/', include('apps.stock.urls')),
     path('api/product_crawl/', include('apps.product_crawl.urls')),
+    path('api/pim/', include('apps.pim_listing.urls')),
     # 浏览器采集插件 (chrome_extension) 兼容直连路由
     path('api/session', ExtensionSessionAPIView.as_view(), name='ext_session_compat'),
     path('api/product_category_all', ExtensionCategoriesAPIView.as_view(), name='ext_category_compat'),

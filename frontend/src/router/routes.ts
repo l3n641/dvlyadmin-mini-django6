@@ -60,6 +60,39 @@ export const CustomStaticRoutes: RouteRecordRaw[] = [
 			isKeepAlive: false,
 		},
 	},
+	{
+		path: "/pimWorkbench/:id",
+		name: "pimListingWorkbenchEdit",
+		component: () => import('@/views/pimListing/listingWorkbench.vue'),
+		meta: {
+			title: "编辑刊登草稿",
+			requireAuth: true,
+			hidden: true,
+			isKeepAlive: false,
+		},
+	},
+	{
+		path: "/pimProfiles/add",
+		name: "pimProfileAdd",
+		component: () => import('@/views/pimListing/masterProfileEdit.vue'),
+		meta: {
+			title: "新增产品母档案",
+			requireAuth: true,
+			hidden: true,
+			isKeepAlive: false,
+		},
+	},
+	{
+		path: "/pimProfiles/edit/:id",
+		name: "pimProfileEdit",
+		component: () => import('@/views/pimListing/masterProfileEdit.vue'),
+		meta: {
+			title: "编辑产品母档案",
+			requireAuth: true,
+			hidden: true,
+			isKeepAlive: false,
+		},
+	},
 ]
 
 // 404路由

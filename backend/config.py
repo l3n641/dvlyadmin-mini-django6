@@ -131,3 +131,11 @@ DATA_FILTER_CAHCE_TIME = 60 * 60 #缓存时间 1 小时
 
 #列权限
 FIELD_PERMISSION_CACHE = False #是否开启列权限缓存
+
+# ================================================= #
+# ************** Mercado Libre OAuth 配置 ************** #
+# ================================================= #
+MELI_APP_ID = os.environ.get("MELI_APP_ID", "").strip()
+MELI_CLIENT_SECRET = os.environ.get("MELI_CLIENT_SECRET", "").strip()
+MELI_REDIRECT_URI = os.environ.get("MELI_REDIRECT_URI", "").strip()
+MELI_USE_PKCE = os.environ.get("MELI_USE_PKCE", "True").lower() == "true"
