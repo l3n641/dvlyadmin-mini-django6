@@ -5,6 +5,7 @@
 """
 from apps.custom_model_viewset import CustomModelViewSet
 from apps.goods.models import Goods
+from apps.goods.services import GoodsService
 from apps.goods.views.serializers import GoodsSerializer, GoodsImportSerializer
 from apps.goods.views.filters import GoodsFilterSet
 from utils.jsonResponse import DetailResponse
@@ -94,6 +95,5 @@ class GoodsViewSet(CustomModelViewSet):
         return row_data
 
     def destroy(self, request, *args, **kwargs):
-        instance_qs = self.get_object_list()
-        instance_qs.update(is_delete=True)
+        GoodsService.from_request(request).soft_delete_goods(self.get_object_list())
         return DetailResponse(data=[], msg="删除成功")

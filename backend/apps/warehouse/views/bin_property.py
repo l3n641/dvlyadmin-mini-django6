@@ -4,10 +4,11 @@
 @Remark: 库位属性视图集
 """
 from apps.custom_model_viewset import CustomModelViewSet
-from apps.warehouse.models import BinProperty, BinSet
+from apps.warehouse.models import BinProperty
+from apps.warehouse.services import WarehouseService
 from apps.warehouse.views.serializers import BinPropertySerializer
 from apps.warehouse.views.filters import BinPropertyFilterSet
-from utils.jsonResponse import DetailResponse, ErrorResponse
+from utils.jsonResponse import DetailResponse
 
 
 class BinPropertyViewSet(CustomModelViewSet):
@@ -37,15 +38,8 @@ class BinPropertyViewSet(CustomModelViewSet):
     def perform_update(self, serializer):
         old_prop = serializer.instance.bin_property
         instance = serializer.save()
-        if old_prop and old_prop != instance.bin_property:
-            BinSet.objects.filter(bin_property=old_prop, is_delete=False).update(bin_property=instance.bin_property)
+        WarehouseService.from_request(self.request).sync_bin_property_rename(old_prop, instance.bin_property)
 
     def destroy(self, request, *args, **kwargs):
-        instance_qs = self.get_object_list()
-        if instance_qs.filter(is_default=True).exists():
-            return ErrorResponse(msg="系统内置库位属性（正常库位/破损/质检/锁货）不可删除")
-        prop_names = list(instance_qs.values_list("bin_property", flat=True))
-        if BinSet.objects.filter(bin_property__in=prop_names, is_delete=False).exists():
-            return ErrorResponse(msg="所选库位属性已被库位使用，无法直接删除")
-        instance_qs.update(is_delete=True)
+        WarehouseService.from_request(request).delete_bin_properties(self.get_object_list())
         return DetailResponse(data=[], msg="删除成功")

@@ -4,10 +4,11 @@
 @Remark: 商品规格视图集
 """
 from apps.custom_model_viewset import CustomModelViewSet
-from apps.goods.models import GoodsSpecs, Goods
+from apps.goods.models import GoodsSpecs
+from apps.goods.services import GoodsService
 from apps.goods.views.serializers import GoodsSpecsSerializer
 from apps.goods.views.filters import GoodsSpecsFilterSet
-from utils.jsonResponse import DetailResponse, ErrorResponse
+from utils.jsonResponse import DetailResponse
 
 
 class GoodsSpecsViewSet(CustomModelViewSet):
@@ -39,13 +40,13 @@ class GoodsSpecsViewSet(CustomModelViewSet):
     def perform_update(self, serializer):
         old_val = serializer.instance.goods_specs
         instance = serializer.save()
-        if old_val and old_val != instance.goods_specs:
-            Goods.objects.filter(goods_specs=old_val, is_delete=False).update(goods_specs=instance.goods_specs)
+        GoodsService.from_request(self.request).sync_attribute_rename("goods_specs", old_val, instance.goods_specs)
 
     def destroy(self, request, *args, **kwargs):
-        instance_qs = self.get_object_list()
-        names = list(instance_qs.values_list("goods_specs", flat=True))
-        if Goods.objects.filter(goods_specs__in=names, is_delete=False).exists():
-            return ErrorResponse(msg="所选商品规格已被商品使用，无法直接删除")
-        instance_qs.update(is_delete=True)
+        GoodsService.from_request(request).delete_attribute_items(
+            self.get_object_list(),
+            attr_field="goods_specs",
+            goods_field="goods_specs",
+            label="商品规格",
+        )
         return DetailResponse(data=[], msg="删除成功")

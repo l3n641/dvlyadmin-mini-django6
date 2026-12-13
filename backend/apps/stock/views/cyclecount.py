@@ -4,25 +4,13 @@ from rest_framework.decorators import action
 
 from apps.custom_model_viewset import CustomModelViewSet
 from apps.stock.models import CyclecountModeDay, ManualCyclecountMode
-from apps.stock.services import (
-    confirm_daily_cyclecount,
-    confirm_manual_cyclecount,
-    generate_daily_cyclecount,
-    generate_manual_cyclecount,
-)
+from apps.stock.services import StockService
 from apps.stock.views.filters import CyclecountModeDayFilter, ManualCyclecountModeFilter
 from apps.stock.views.serializers import (
     CyclecountModeDaySerializer,
     ManualCyclecountModeSerializer,
 )
 from utils.jsonResponse import DetailResponse, ErrorResponse
-
-
-def _resolve_creater(request) -> str:
-    user = getattr(request, "user", None)
-    if user and getattr(user, "is_authenticated", False):
-        return getattr(user, "name", "") or getattr(user, "username", "") or ""
-    return ""
 
 
 class CyclecountModeDayViewSet(CustomModelViewSet):
@@ -48,13 +36,7 @@ class CyclecountModeDayViewSet(CustomModelViewSet):
     @action(methods=["post"], detail=False)
     def generate(self, request, *args, **kwargs):
         """生成动态盘点表"""
-        try:
-            rows = generate_daily_cyclecount(
-                creater=_resolve_creater(request),
-                user=request.user,
-            )
-        except ValueError as exc:
-            return ErrorResponse(msg=str(exc))
+        rows = StockService.from_request(request).generate_daily_cyclecount()
         serializer = self.get_serializer(rows, many=True)
         return DetailResponse(data=serializer.data, msg=f"已生成 {len(rows)} 条动态盘点明细")
 
@@ -67,14 +49,7 @@ class CyclecountModeDayViewSet(CustomModelViewSet):
                 items = request.data
             else:
                 return ErrorResponse(msg="请传入 items 盘点明细数组")
-        try:
-            rows = confirm_daily_cyclecount(
-                items=items,
-                creater=_resolve_creater(request),
-                user=request.user,
-            )
-        except ValueError as exc:
-            return ErrorResponse(msg=str(exc))
+        rows = StockService.from_request(request).confirm_daily_cyclecount(items=items)
         serializer = self.get_serializer(rows, many=True)
         return DetailResponse(data=serializer.data, msg=f"已确认 {len(rows)} 条动态盘点结果")
 
@@ -138,14 +113,7 @@ class ManualCyclecountModeViewSet(CustomModelViewSet):
     def generate(self, request, *args, **kwargs):
         """按商品编码生成单项盘点任务"""
         goods_code = (request.data.get("goods_code") or "").strip()
-        try:
-            rows = generate_manual_cyclecount(
-                goods_code=goods_code,
-                creater=_resolve_creater(request),
-                user=request.user,
-            )
-        except ValueError as exc:
-            return ErrorResponse(msg=str(exc))
+        rows = StockService.from_request(request).generate_manual_cyclecount(goods_code=goods_code)
         serializer = self.get_serializer(rows, many=True)
         return DetailResponse(data=serializer.data, msg=f"已生成 {len(rows)} 条单项盘点明细")
 
@@ -158,14 +126,7 @@ class ManualCyclecountModeViewSet(CustomModelViewSet):
                 items = request.data
             else:
                 return ErrorResponse(msg="请传入 items 盘点明细数组")
-        try:
-            rows = confirm_manual_cyclecount(
-                items=items,
-                creater=_resolve_creater(request),
-                user=request.user,
-            )
-        except ValueError as exc:
-            return ErrorResponse(msg=str(exc))
+        rows = StockService.from_request(request).confirm_manual_cyclecount(items=items)
         serializer = self.get_serializer(rows, many=True)
         return DetailResponse(data=serializer.data, msg=f"已确认 {len(rows)} 条单项盘点结果")
 

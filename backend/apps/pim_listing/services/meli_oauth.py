@@ -20,6 +20,7 @@ from django.core.cache import cache
 from django.utils import timezone
 import requests
 
+from apps.base_service import BaseService
 from apps.pim_listing.models import (
     ChannelShopConfig,
     PlatformChoices,
@@ -47,7 +48,7 @@ class MeliOAuthError(Exception):
         self.response_body = response_body
 
 
-class MeliOAuthService:
+class MeliOAuthService(BaseService):
     """
     Mercado Libre OAuth 2.0 授权服务类：
     - 应用配置读取与持久化（SystemConfig 优先，回退 settings/.env）

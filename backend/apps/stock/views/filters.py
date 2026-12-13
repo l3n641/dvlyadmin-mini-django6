@@ -1,11 +1,8 @@
 # -*- coding: utf-8 -*-
 
-from datetime import datetime, time
-
 import django_filters
-from django.utils import timezone
-from django.utils.dateparse import parse_date
 
+from apps.common_utils import parse_date_range
 from apps.stock.models import (
     CyclecountModeDay,
     ManualCyclecountMode,
@@ -119,19 +116,9 @@ class StockCostAllocationFilter(django_filters.FilterSet):
         fields = ["dn_code", "goods_code", "customer", "source_code", "cost_layer", "start_date", "end_date"]
 
     def filter_start_date(self, queryset, name, value):
-        parsed = parse_date(str(value or "").strip())
-        if not parsed:
-            return queryset
-        dt = datetime.combine(parsed, time.min)
-        if timezone.is_aware(timezone.now()):
-            dt = timezone.make_aware(dt)
-        return queryset.filter(allocated_datetime__gte=dt)
+        start_dt, _ = parse_date_range(start_date=str(value or ""))
+        return queryset.filter(allocated_datetime__gte=start_dt) if start_dt else queryset
 
     def filter_end_date(self, queryset, name, value):
-        parsed = parse_date(str(value or "").strip())
-        if not parsed:
-            return queryset
-        dt = datetime.combine(parsed, time.max)
-        if timezone.is_aware(timezone.now()):
-            dt = timezone.make_aware(dt)
-        return queryset.filter(allocated_datetime__lte=dt)
+        _, end_dt = parse_date_range(end_date=str(value or ""))
+        return queryset.filter(allocated_datetime__lte=end_dt) if end_dt else queryset

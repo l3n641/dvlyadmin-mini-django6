@@ -6,7 +6,7 @@
 from rest_framework.permissions import IsAuthenticated
 
 from apps.custom_api_view import CustomAPIView
-from apps.warehouse.models import Warehouse, BinSize, BinProperty
+from apps.warehouse.services import WarehouseService
 from utils.jsonResponse import DetailResponse
 
 
@@ -19,26 +19,5 @@ class WarehouseOptionsAPIView(CustomAPIView):
     step_permission = True
 
     def get(self, request, *args, **kwargs):
-        warehouses = list(
-            Warehouse.objects.filter(is_delete=False)
-            .order_by("-create_datetime")
-            .values("id", "warehouse_name", "warehouse_city", "is_published")
-        )
-        bin_sizes = list(
-            BinSize.objects.filter(is_delete=False)
-            .order_by("-create_datetime")
-            .values("id", "bin_size", "bin_size_w", "bin_size_d", "bin_size_h")
-        )
-        bin_properties = list(
-            BinProperty.objects.filter(is_delete=False)
-            .order_by("create_datetime")
-            .values("id", "bin_property", "bin_property_code", "is_default")
-        )
-        return DetailResponse(
-            data={
-                "warehouse_list": warehouses,
-                "bin_size_list": bin_sizes,
-                "bin_property_list": bin_properties,
-            },
-            msg="获取成功",
-        )
+        data = WarehouseService.from_request(request).get_options()
+        return DetailResponse(data=data, msg="获取成功")

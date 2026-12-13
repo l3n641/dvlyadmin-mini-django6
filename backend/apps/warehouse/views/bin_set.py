@@ -5,6 +5,7 @@
 """
 from apps.custom_model_viewset import CustomModelViewSet
 from apps.warehouse.models import BinSet
+from apps.warehouse.services import WarehouseService
 from apps.warehouse.views.serializers import BinSetSerializer, BinSetImportSerializer
 from apps.warehouse.views.filters import BinSetFilterSet
 from utils.jsonResponse import DetailResponse
@@ -45,6 +46,5 @@ class BinSetViewSet(CustomModelViewSet):
     import_serializer_class = BinSetImportSerializer
 
     def destroy(self, request, *args, **kwargs):
-        instance_qs = self.get_object_list()
-        instance_qs.update(is_delete=True)
+        WarehouseService.from_request(request).delete_bin_sets(self.get_object_list())
         return DetailResponse(data=[], msg="删除成功")

@@ -12,11 +12,7 @@ from apps.custom_model_viewset import CustomModelViewSet
 from apps.goods.models import Goods
 from apps.goods.views.serializers import generate_bar_code
 from apps.outbound.models import Customer, DispatchList, DnDetail, DnList, Driver, PickingList, WavePick
-from apps.outbound.services import (
-    apply_fifo_cost_on_dispatch,
-    parse_and_build_dn_items,
-    resolve_dn_detail_sale_price,
-)
+from apps.outbound.services import DnService
 from apps.outbound.views.filters import (
     DnDetailFilterSet,
     DnListFilterSet,
@@ -170,7 +166,7 @@ def _release_single_dn(dn_obj: DnList, creater: str, user=None) -> dict:
         unit_volume = (g.unit_volume or 0.0) if g else (
             (detail.goods_volume / detail.goods_qty) if detail.goods_qty else 0.0
         )
-        unit_price = resolve_dn_detail_sale_price(detail, goods_obj=g)
+        unit_price = DnService.resolve_detail_sale_price(detail, goods_obj=g)
 
         candidate_bins = list(
             StockBin.objects.select_for_update()
@@ -395,17 +391,13 @@ class DnListViewSet(CustomModelViewSet):
         if DnList.objects.filter(dn_code=dn_code, is_delete=False).exists():
             return ErrorResponse(msg=f"发货单号已存在：{dn_code}")
 
-        creater = _get_operator_name(request)
-        auth_user = _get_auth_user(request)
-        try:
-            detail_objs, total_weight, total_volume, total_cost = parse_and_build_dn_items(
-                data.get("items"), dn_code, customer_name, creater
-            )
-        except ValueError as exc:
-            return ErrorResponse(msg=str(exc))
+        dn_svc = DnService.from_request(request)
+        detail_objs, total_weight, total_volume, total_cost = dn_svc.parse_and_build_items(
+            data.get("items"), dn_code, customer_name
+        )
 
         with transaction.atomic():
-            _ensure_customer_exists(customer_name, creater=creater, user=auth_user)
+            _ensure_customer_exists(customer_name, creater=dn_svc.creater, user=dn_svc.user)
             dn_obj = DnList.objects.create(
                 dn_code=dn_code,
                 dn_status=1,
@@ -413,17 +405,14 @@ class DnListViewSet(CustomModelViewSet):
                 total_volume=total_volume,
                 total_cost=total_cost,
                 customer=customer_name,
-                creater=creater,
                 bar_code=generate_bar_code(dn_code),
                 back_order_label=False,
-                creator=auth_user,
+                **dn_svc.create_audit_fields(),
             )
-            for detail in detail_objs:
-                detail.creator = auth_user
             DnDetail.objects.bulk_create(detail_objs)
             sync_multiple_goods_stock(
                 [d.goods_code for d in detail_objs],
-                creater=creater,
+                creater=dn_svc.creater,
                 user=request.user,
             )
 
@@ -440,23 +429,17 @@ class DnListViewSet(CustomModelViewSet):
         if not customer_name:
             return ErrorResponse(msg="请选择客户")
 
-        creater = _get_operator_name(request)
-        auth_user = _get_auth_user(request)
-        try:
-            detail_objs, total_weight, total_volume, total_cost = parse_and_build_dn_items(
-                data.get("items"), instance.dn_code, customer_name, creater
-            )
-        except ValueError as exc:
-            return ErrorResponse(msg=str(exc))
+        dn_svc = DnService.from_request(request)
+        detail_objs, total_weight, total_volume, total_cost = dn_svc.parse_and_build_items(
+            data.get("items"), instance.dn_code, customer_name
+        )
 
         with transaction.atomic():
-            _ensure_customer_exists(customer_name, creater=creater, user=auth_user)
+            _ensure_customer_exists(customer_name, creater=dn_svc.creater, user=dn_svc.user)
             old_codes = list(
                 DnDetail.objects.filter(dn_code=instance.dn_code, is_delete=False).values_list("goods_code", flat=True)
             )
             DnDetail.objects.filter(dn_code=instance.dn_code, is_delete=False).update(is_delete=True)
-            for detail in detail_objs:
-                detail.creator = auth_user
             DnDetail.objects.bulk_create(detail_objs)
 
             instance.customer = customer_name
@@ -466,7 +449,7 @@ class DnListViewSet(CustomModelViewSet):
             instance.save()
             sync_multiple_goods_stock(
                 old_codes + [d.goods_code for d in detail_objs],
-                creater=creater,
+                creater=dn_svc.creater,
                 user=request.user,
             )
 
@@ -857,11 +840,9 @@ class DnListViewSet(CustomModelViewSet):
             instance.dn_status = 5
             instance.save(update_fields=["dn_status", "update_datetime"])
 
-            apply_fifo_cost_on_dispatch(
+            DnService.from_request(request).apply_fifo_cost_on_dispatch(
                 dn_obj=instance,
                 dn_details=dn_details,
-                creater=creater,
-                user=request.user,
             )
 
             sync_multiple_goods_stock(

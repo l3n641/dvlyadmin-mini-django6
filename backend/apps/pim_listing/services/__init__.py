@@ -15,10 +15,12 @@ from apps.pim_listing.services.adapters import (
     PlatformNotImplementedError,
     ShopeeAdapter,
 )
+from apps.pim_listing.services.listing_service import ListingService
 from apps.pim_listing.services.meli_oauth import (
     MeliOAuthError,
     MeliOAuthService,
 )
+from apps.pim_listing.services.profile_service import ProfileService
 from apps.pim_listing.services.publish_service import PublishService
 from apps.pim_listing.services.schema_service import (
     BundleBomService,
@@ -30,6 +32,7 @@ __all__ = [
     "AmazonAdapter",
     "BasePlatformAdapter",
     "BundleBomService",
+    "ListingService",
     "ListingValidationError",
     "MeliAdapter",
     "MeliOAuthError",
@@ -38,6 +41,7 @@ __all__ = [
     "PlatformAPIError",
     "PlatformAdapterFactory",
     "PlatformNotImplementedError",
+    "ProfileService",
     "PublishService",
     "SchemaService",
     "ShopeeAdapter",

@@ -10,25 +10,13 @@ from apps.custom_model_viewset import CustomModelViewSet
 from apps.goods.models import Goods, Supplier
 from apps.goods.views.serializers import generate_bar_code
 from apps.inbound.models import AsnDetail, AsnList
-from apps.inbound.services import (
-    generate_asn_code,
-    parse_and_build_asn_items,
-    putaway_asn_detail,
-    resolve_detail_purchase_price,
-)
+from apps.inbound.services import AsnService
 from apps.inbound.views.filters import AsnDetailFilterSet, AsnListFilterSet
 from apps.inbound.views.options import get_bin_stored_goods_map
 from apps.inbound.views.serializers import AsnDetailSerializer, AsnListSerializer
-from apps.stock.services import sync_multiple_goods_stock
+from apps.stock.services import StockService
 from apps.warehouse.models import BinSet, Warehouse
 from utils.jsonResponse import DetailResponse, ErrorResponse
-
-
-def _get_operator_name(request) -> str:
-    user = getattr(request, "user", None)
-    if user and getattr(user, "is_authenticated", False):
-        return getattr(user, "name", "") or getattr(user, "username", "") or "系统"
-    return "系统"
 
 
 class AsnListViewSet(CustomModelViewSet):
@@ -69,18 +57,15 @@ class AsnListViewSet(CustomModelViewSet):
         if not Supplier.objects.filter(supplier_name=supplier_name, is_delete=False).exists():
             return ErrorResponse(msg=f"供应商不存在：{supplier_name}")
 
+        asn_svc = AsnService.from_request(request)
         custom_asn = str(data.get("asn_code") or "").strip()
-        asn_code = custom_asn or generate_asn_code()
+        asn_code = custom_asn or asn_svc.generate_asn_code()
         if AsnList.objects.filter(asn_code=asn_code, is_delete=False).exists():
             return ErrorResponse(msg=f"到货通知书单号已存在：{asn_code}")
 
-        creater = _get_operator_name(request)
-        try:
-            detail_objs, total_weight, total_volume, total_cost = parse_and_build_asn_items(
-                data.get("items"), asn_code, supplier_name, creater
-            )
-        except ValueError as exc:
-            return ErrorResponse(msg=str(exc))
+        detail_objs, total_weight, total_volume, total_cost = asn_svc.parse_and_build_items(
+            data.get("items"), asn_code, supplier_name
+        )
 
         with transaction.atomic():
             asn_obj = AsnList.objects.create(
@@ -90,18 +75,11 @@ class AsnListViewSet(CustomModelViewSet):
                 total_volume=total_volume,
                 total_cost=total_cost,
                 supplier=supplier_name,
-                creater=creater,
                 bar_code=generate_bar_code(asn_code),
-                creator=request.user if getattr(request.user, "is_authenticated", False) else None,
+                **asn_svc.create_audit_fields(),
             )
-            for detail in detail_objs:
-                detail.creator = asn_obj.creator
             AsnDetail.objects.bulk_create(detail_objs)
-            sync_multiple_goods_stock(
-                [d.goods_code for d in detail_objs],
-                creater=creater,
-                user=request.user,
-            )
+            asn_svc.use(StockService).sync_multiple_goods_stock([d.goods_code for d in detail_objs])
 
         serializer = self.get_serializer(asn_obj)
         return DetailResponse(data=serializer.data, msg="新增成功")
@@ -118,21 +96,16 @@ class AsnListViewSet(CustomModelViewSet):
         if not Supplier.objects.filter(supplier_name=supplier_name, is_delete=False).exists():
             return ErrorResponse(msg=f"供应商不存在：{supplier_name}")
 
-        creater = _get_operator_name(request)
-        try:
-            detail_objs, total_weight, total_volume, total_cost = parse_and_build_asn_items(
-                data.get("items"), instance.asn_code, supplier_name, creater
-            )
-        except ValueError as exc:
-            return ErrorResponse(msg=str(exc))
+        asn_svc = AsnService.from_request(request)
+        detail_objs, total_weight, total_volume, total_cost = asn_svc.parse_and_build_items(
+            data.get("items"), instance.asn_code, supplier_name
+        )
 
         with transaction.atomic():
             old_codes = list(
                 AsnDetail.objects.filter(asn_code=instance.asn_code, is_delete=False).values_list("goods_code", flat=True)
             )
             AsnDetail.objects.filter(asn_code=instance.asn_code, is_delete=False).update(is_delete=True)
-            for detail in detail_objs:
-                detail.creator = request.user if getattr(request.user, "is_authenticated", False) else None
             AsnDetail.objects.bulk_create(detail_objs)
 
             instance.supplier = supplier_name
@@ -140,10 +113,8 @@ class AsnListViewSet(CustomModelViewSet):
             instance.total_volume = total_volume
             instance.total_cost = total_cost
             instance.save()
-            sync_multiple_goods_stock(
-                old_codes + [d.goods_code for d in detail_objs],
-                creater=creater,
-                user=request.user,
+            asn_svc.use(StockService).sync_multiple_goods_stock(
+                old_codes + [d.goods_code for d in detail_objs]
             )
 
         serializer = self.get_serializer(instance)
@@ -160,11 +131,7 @@ class AsnListViewSet(CustomModelViewSet):
         with transaction.atomic():
             instance_qs.update(is_delete=True)
             AsnDetail.objects.filter(asn_code__in=asn_codes, is_delete=False).update(is_delete=True)
-            sync_multiple_goods_stock(
-                affected_codes,
-                creater=_get_operator_name(request),
-                user=request.user,
-            )
+            StockService.from_request(request).sync_multiple_goods_stock(affected_codes)
         return DetailResponse(data=[], msg="删除成功")
 
     @action(detail=True, methods=["get"])
@@ -209,11 +176,7 @@ class AsnListViewSet(CustomModelViewSet):
             instance.asn_status = 2
             instance.save()
             detail_qs.update(asn_status=2)
-            sync_multiple_goods_stock(
-                affected_codes,
-                creater=_get_operator_name(request),
-                user=request.user,
-            )
+            StockService.from_request(request).sync_multiple_goods_stock(affected_codes)
         return DetailResponse(data=self.get_serializer(instance).data, msg="确认到货成功")
 
     @action(detail=True, methods=["post"])
@@ -228,11 +191,7 @@ class AsnListViewSet(CustomModelViewSet):
             instance.asn_status = 3
             instance.save()
             detail_qs.update(asn_status=3)
-            sync_multiple_goods_stock(
-                affected_codes,
-                creater=_get_operator_name(request),
-                user=request.user,
-            )
+            StockService.from_request(request).sync_multiple_goods_stock(affected_codes)
         return DetailResponse(data=self.get_serializer(instance).data, msg="确认卸货完成")
 
     @action(detail=True, methods=["post"])
@@ -275,7 +234,7 @@ class AsnListViewSet(CustomModelViewSet):
                 if detail.goods_code not in actual_map:
                     return ErrorResponse(msg=f"缺少商品 {detail.goods_code} 的实际到货数量")
                 actual_qty = actual_map[detail.goods_code]
-                unit_cost = resolve_detail_purchase_price(
+                unit_cost = AsnService.resolve_detail_purchase_price(
                     detail,
                     fallback_goods_cost=goods_cost_map.get(detail.goods_code, 0.0),
                 )
@@ -308,11 +267,7 @@ class AsnListViewSet(CustomModelViewSet):
             instance.total_cost = total_cost
             instance.asn_status = 4 if has_pending_putaway else 5
             instance.save()
-            sync_multiple_goods_stock(
-                [d.goods_code for d in details],
-                creater=_get_operator_name(request),
-                user=request.user,
-            )
+            StockService.from_request(request).sync_multiple_goods_stock([d.goods_code for d in details])
 
         return DetailResponse(data=self.get_serializer(instance).data, msg="确认分拣完成")
 
@@ -399,16 +354,9 @@ class AsnDetailViewSet(CustomModelViewSet):
                 msg=f"库位 {bin_obj.bin_name} 中已存在其他商品：{goods_summary}，是否将当前商品并入该库位？",
             )
 
-        creater = _get_operator_name(request)
-        try:
-            detail = putaway_asn_detail(
-                detail=detail,
-                bin_obj=bin_obj,
-                qty=qty,
-                creater=creater,
-                user=request.user,
-            )
-        except ValueError as exc:
-            return ErrorResponse(msg=str(exc))
-
+        detail = AsnService.from_request(request).putaway_detail(
+            detail=detail,
+            bin_obj=bin_obj,
+            qty=qty,
+        )
         return DetailResponse(data=self.get_serializer(detail).data, msg="上架成功")

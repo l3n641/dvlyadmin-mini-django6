@@ -12,6 +12,7 @@ from django.apps import apps as django_apps
 from django.db.models import Sum
 from django.utils import timezone
 
+from apps.base_service import BaseService
 from apps.goods.models import Goods
 from apps.pim_listing.models import (
     ChannelAttributeMapping,
@@ -24,7 +25,7 @@ from apps.pim_listing.services.adapters import PlatformAdapterFactory
 from apps.stock.models import StockList
 
 
-class BundleBomService:
+class BundleBomService(BaseService):
     """
     单品 / 组合装 BOM 库存与克重指标计算服务
     """
@@ -185,7 +186,7 @@ class BundleBomService:
         return cls.get_single_sku_available_stock(target_sku)
 
 
-class SchemaService:
+class SchemaService(BaseService):
     """
     平台类目 Schema 缓存（7 天）与基于 ChannelAttributeMapping 的自动预填计算服务
     """

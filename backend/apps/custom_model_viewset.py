@@ -4,6 +4,8 @@
 @Remark: 自定义视图集
 """
 from rest_framework import exceptions
+from apps.base_service import ServiceError
+from utils.jsonResponse import ErrorResponse
 from utils.viewset import CustomModelViewSet as SystemCustomModelViewSet
 
 
@@ -37,6 +39,8 @@ def _format_validation_detail(detail, model=None):
 
 class CustomModelViewSet(SystemCustomModelViewSet):
     def handle_exception(self, exc):
+        if isinstance(exc, ServiceError):
+            return ErrorResponse(code=exc.code, msg=exc.msg, data=exc.data)
         response = super().handle_exception(exc)
         if isinstance(exc, exceptions.ValidationError) and hasattr(response, "data") and isinstance(response.data, dict):
             model = getattr(getattr(self, "queryset", None), "model", None)

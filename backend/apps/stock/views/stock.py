@@ -4,7 +4,7 @@ from rest_framework.decorators import action
 
 from apps.custom_model_viewset import CustomModelViewSet
 from apps.stock.models import StockBin, StockList
-from apps.stock.services import backfill_stock_from_inbound, move_stock_bin
+from apps.stock.services import StockService
 from apps.stock.views.filters import BinStatusFilter, StockBinFilter, StockListFilter
 from apps.stock.views.serializers import (
     BinStockStatusSerializer,
@@ -14,13 +14,6 @@ from apps.stock.views.serializers import (
 )
 from apps.warehouse.models import BinSet
 from utils.jsonResponse import DetailResponse, ErrorResponse
-
-
-def _resolve_creater(request) -> str:
-    user = getattr(request, "user", None)
-    if user and getattr(user, "is_authenticated", False):
-        return getattr(user, "name", "") or getattr(user, "username", "") or ""
-    return ""
 
 
 class StockListViewSet(CustomModelViewSet):
@@ -57,7 +50,7 @@ class StockListViewSet(CustomModelViewSet):
     @action(methods=["post"], detail=False)
     def sync(self, request, *args, **kwargs):
         """手动同步库存聚合数据"""
-        result = backfill_stock_from_inbound()
+        result = StockService.from_request(request).backfill_from_inbound()
         return DetailResponse(data=result, msg="库存数据同步成功")
 
 
@@ -93,17 +86,11 @@ class StockBinViewSet(CustomModelViewSet):
 
         target_bin_name = serializer.validated_data["bin_name"].strip()
         move_qty = serializer.validated_data["move_qty"]
-        try:
-            result = move_stock_bin(
-                stock_bin_id=str(pk),
-                target_bin_name=target_bin_name,
-                move_qty=move_qty,
-                creater=_resolve_creater(request),
-                user=request.user,
-            )
-        except ValueError as exc:
-            return ErrorResponse(msg=str(exc))
-
+        result = StockService.from_request(request).move_bin(
+            stock_bin_id=str(pk),
+            target_bin_name=target_bin_name,
+            move_qty=move_qty,
+        )
         return DetailResponse(data=result, msg="移库成功")
 
 

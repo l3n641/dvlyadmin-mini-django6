@@ -4,10 +4,13 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase
 from rest_framework.test import APIClient
 
+from apps.base_service import BaseService
 from apps.custom_api_view import CustomAPIView
 from apps.custom_model_viewset import CustomModelViewSet
 from apps.goods.models import Goods, Supplier
 from apps.inbound.models import AsnDetail, AsnList, AsnPutawayRecord
+from apps.inbound.services import AsnService
+from apps.outbound.services import DnService, ProfitService
 from apps.outbound.views.profit import OutboundProfitSummaryAPIView
 from apps.stock.models import (
     CyclecountModeDay,
@@ -18,7 +21,7 @@ from apps.stock.models import (
     StockCostLayer,
     StockList,
 )
-from apps.stock.services import backfill_stock_from_inbound
+from apps.stock.services import StockCostFifoService, StockService, backfill_stock_from_inbound
 from apps.stock.views import (
     CyclecountModeDayViewSet,
     CyclecountRecorderViewSet,
@@ -363,6 +366,8 @@ class StockModuleTests(TestCase):
         self.assertTrue(issubclass(StockCostLayerViewSet, CustomModelViewSet))
         self.assertTrue(issubclass(StockCostAllocationViewSet, CustomModelViewSet))
         self.assertTrue(issubclass(OutboundProfitSummaryAPIView, CustomAPIView))
+        for svc_cls in (StockService, StockCostFifoService, AsnService, DnService, ProfitService):
+            self.assertTrue(issubclass(svc_cls, BaseService))
 
         # 批次1：进货 4 件，进货价 10.0，分两次上架到同一正常库位 A-01-01（应合并为一个批次层）
         asn1 = self.client.post(

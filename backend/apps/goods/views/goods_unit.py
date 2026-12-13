@@ -4,10 +4,11 @@
 @Remark: 商品单位视图集
 """
 from apps.custom_model_viewset import CustomModelViewSet
-from apps.goods.models import GoodsUnit, Goods
+from apps.goods.models import GoodsUnit
+from apps.goods.services import GoodsService
 from apps.goods.views.serializers import GoodsUnitSerializer
 from apps.goods.views.filters import GoodsUnitFilterSet
-from utils.jsonResponse import DetailResponse, ErrorResponse
+from utils.jsonResponse import DetailResponse
 
 
 class GoodsUnitViewSet(CustomModelViewSet):
@@ -39,13 +40,13 @@ class GoodsUnitViewSet(CustomModelViewSet):
     def perform_update(self, serializer):
         old_val = serializer.instance.goods_unit
         instance = serializer.save()
-        if old_val and old_val != instance.goods_unit:
-            Goods.objects.filter(goods_unit=old_val, is_delete=False).update(goods_unit=instance.goods_unit)
+        GoodsService.from_request(self.request).sync_attribute_rename("goods_unit", old_val, instance.goods_unit)
 
     def destroy(self, request, *args, **kwargs):
-        instance_qs = self.get_object_list()
-        names = list(instance_qs.values_list("goods_unit", flat=True))
-        if Goods.objects.filter(goods_unit__in=names, is_delete=False).exists():
-            return ErrorResponse(msg="所选商品单位已被商品使用，无法直接删除")
-        instance_qs.update(is_delete=True)
+        GoodsService.from_request(request).delete_attribute_items(
+            self.get_object_list(),
+            attr_field="goods_unit",
+            goods_field="goods_unit",
+            label="商品单位",
+        )
         return DetailResponse(data=[], msg="删除成功")

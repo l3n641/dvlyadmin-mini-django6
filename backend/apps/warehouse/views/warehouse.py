@@ -4,10 +4,11 @@
 @Remark: 仓库设置视图集
 """
 from apps.custom_model_viewset import CustomModelViewSet
-from apps.warehouse.models import Warehouse, BinSet
+from apps.warehouse.models import Warehouse
+from apps.warehouse.services import WarehouseService
 from apps.warehouse.views.serializers import WarehouseSerializer
 from apps.warehouse.views.filters import WarehouseFilterSet
-from utils.jsonResponse import DetailResponse, ErrorResponse
+from utils.jsonResponse import DetailResponse
 from utils.common import get_parameter_dic
 
 
@@ -48,10 +49,7 @@ class WarehouseViewSet(CustomModelViewSet):
     import_serializer_class = WarehouseSerializer
 
     def destroy(self, request, *args, **kwargs):
-        instance_qs = self.get_object_list()
-        if BinSet.objects.filter(warehouse__in=instance_qs, is_delete=False).exists():
-            return ErrorResponse(msg="所选仓库下仍存在关联库位，请先清理库位后再删除仓库")
-        instance_qs.update(is_delete=True)
+        WarehouseService.from_request(request).delete_warehouses(self.get_object_list())
         return DetailResponse(data=[], msg="删除成功")
 
     def publish(self, request, *args, **kwargs):
@@ -59,22 +57,11 @@ class WarehouseViewSet(CustomModelViewSet):
         发布仓库 / 撤回仓库发布（参考 GreaterWMS 仓库发布功能）
         """
         req_data = get_parameter_dic(request)
-        warehouse_id = req_data.get("id")
-        is_published = req_data.get("is_published", True)
-        square_measure = req_data.get("square_measure", "")
-
-        instance = self.get_queryset().filter(id=warehouse_id).first()
-        if not instance:
-            return ErrorResponse(msg="未找到该仓库")
-
-        if isinstance(is_published, str):
-            is_published = is_published.lower() in ("true", "1", "yes")
-
-        instance.is_published = bool(is_published)
-        if is_published and square_measure is not None:
-            instance.square_measure = str(square_measure).strip()
-        instance.save()
-        msg = "仓库发布成功" if instance.is_published else "已撤回仓库发布"
+        instance, msg = WarehouseService.from_request(request).publish_warehouse(
+            warehouse_id=req_data.get("id"),
+            is_published=req_data.get("is_published", True),
+            square_measure=req_data.get("square_measure", ""),
+        )
         return DetailResponse(data=WarehouseSerializer(instance).data, msg=msg)
 
     publish.step_permission = True

@@ -10,6 +10,7 @@ from typing import Any, Dict, Iterable, List, Optional
 from django.apps import apps as django_apps
 from django.db import transaction
 
+from apps.base_service import BaseService
 from apps.pim_listing.models import (
     ChannelListing,
     ChannelListingVariant,
@@ -24,7 +25,7 @@ from apps.pim_listing.services.adapters import (
 logger = logging.getLogger(__name__)
 
 
-class PublishService:
+class PublishService(BaseService):
     """
     一键发布与库存映射闭环服务：
     1. 执行 adapter.validate_before_publish(listing)

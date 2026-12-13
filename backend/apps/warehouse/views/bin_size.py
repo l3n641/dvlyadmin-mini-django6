@@ -4,10 +4,11 @@
 @Remark: 库位尺寸视图集
 """
 from apps.custom_model_viewset import CustomModelViewSet
-from apps.warehouse.models import BinSize, BinSet
+from apps.warehouse.models import BinSize
+from apps.warehouse.services import WarehouseService
 from apps.warehouse.views.serializers import BinSizeSerializer
 from apps.warehouse.views.filters import BinSizeFilterSet
-from utils.jsonResponse import DetailResponse, ErrorResponse
+from utils.jsonResponse import DetailResponse
 
 
 class BinSizeViewSet(CustomModelViewSet):
@@ -52,13 +53,8 @@ class BinSizeViewSet(CustomModelViewSet):
     def perform_update(self, serializer):
         old_bin_size = serializer.instance.bin_size
         instance = serializer.save()
-        if old_bin_size and old_bin_size != instance.bin_size:
-            BinSet.objects.filter(bin_size=old_bin_size, is_delete=False).update(bin_size=instance.bin_size)
+        WarehouseService.from_request(self.request).sync_bin_size_rename(old_bin_size, instance.bin_size)
 
     def destroy(self, request, *args, **kwargs):
-        instance_qs = self.get_object_list()
-        size_names = list(instance_qs.values_list("bin_size", flat=True))
-        if BinSet.objects.filter(bin_size__in=size_names, is_delete=False).exists():
-            return ErrorResponse(msg="所选库位尺寸已被库位使用，无法直接删除")
-        instance_qs.update(is_delete=True)
+        WarehouseService.from_request(request).delete_bin_sizes(self.get_object_list())
         return DetailResponse(data=[], msg="删除成功")

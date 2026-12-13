@@ -4,10 +4,11 @@
 @Remark: 商品品牌视图集
 """
 from apps.custom_model_viewset import CustomModelViewSet
-from apps.goods.models import GoodsBrand, Goods
+from apps.goods.models import GoodsBrand
+from apps.goods.services import GoodsService
 from apps.goods.views.serializers import GoodsBrandSerializer
 from apps.goods.views.filters import GoodsBrandFilterSet
-from utils.jsonResponse import DetailResponse, ErrorResponse
+from utils.jsonResponse import DetailResponse
 
 
 class GoodsBrandViewSet(CustomModelViewSet):
@@ -39,13 +40,13 @@ class GoodsBrandViewSet(CustomModelViewSet):
     def perform_update(self, serializer):
         old_val = serializer.instance.goods_brand
         instance = serializer.save()
-        if old_val and old_val != instance.goods_brand:
-            Goods.objects.filter(goods_brand=old_val, is_delete=False).update(goods_brand=instance.goods_brand)
+        GoodsService.from_request(self.request).sync_attribute_rename("goods_brand", old_val, instance.goods_brand)
 
     def destroy(self, request, *args, **kwargs):
-        instance_qs = self.get_object_list()
-        names = list(instance_qs.values_list("goods_brand", flat=True))
-        if Goods.objects.filter(goods_brand__in=names, is_delete=False).exists():
-            return ErrorResponse(msg="所选商品品牌已被商品使用，无法直接删除")
-        instance_qs.update(is_delete=True)
+        GoodsService.from_request(request).delete_attribute_items(
+            self.get_object_list(),
+            attr_field="goods_brand",
+            goods_field="goods_brand",
+            label="商品品牌",
+        )
         return DetailResponse(data=[], msg="删除成功")

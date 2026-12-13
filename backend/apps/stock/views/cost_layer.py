@@ -7,17 +7,10 @@ from rest_framework.decorators import action
 
 from apps.custom_model_viewset import CustomModelViewSet
 from apps.stock.models import StockCostAllocation, StockCostLayer
-from apps.stock.services import get_cost_layer_summary, init_opening_cost_layers
+from apps.stock.services import StockCostFifoService
 from apps.stock.views.filters import StockCostAllocationFilter, StockCostLayerFilter
 from apps.stock.views.serializers import StockCostAllocationSerializer, StockCostLayerSerializer
 from utils.jsonResponse import DetailResponse
-
-
-def _resolve_creater(request) -> str:
-    user = getattr(request, "user", None)
-    if user and getattr(user, "is_authenticated", False):
-        return getattr(user, "name", "") or getattr(user, "username", "") or ""
-    return ""
 
 
 class StockCostLayerViewSet(CustomModelViewSet):
@@ -49,13 +42,13 @@ class StockCostLayerViewSet(CustomModelViewSet):
     def summary(self, request, *args, **kwargs):
         """查询当前筛选条件下的库存成本批次汇总"""
         queryset = self.filter_queryset(self.get_queryset())
-        data = get_cost_layer_summary(queryset)
+        data = StockCostFifoService.from_request(request).get_summary(queryset)
         return DetailResponse(data=data, msg="获取成功")
 
     @action(methods=["post"], detail=False)
     def init_opening(self, request, *args, **kwargs):
         """幂等初始化现有良品库存的期初成本批次"""
-        result = init_opening_cost_layers(creater=_resolve_creater(request), user=request.user)
+        result = StockCostFifoService.from_request(request).init_opening_layers()
         return DetailResponse(data=result, msg="期初成本批次初始化成功")
 
 

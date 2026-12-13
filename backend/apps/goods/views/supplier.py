@@ -4,10 +4,11 @@
 @Remark: 供应商视图集
 """
 from apps.custom_model_viewset import CustomModelViewSet
-from apps.goods.models import Supplier, Goods
+from apps.goods.models import Supplier
+from apps.goods.services import GoodsService
 from apps.goods.views.serializers import SupplierSerializer
 from apps.goods.views.filters import SupplierFilterSet
-from utils.jsonResponse import DetailResponse, ErrorResponse
+from utils.jsonResponse import DetailResponse
 
 
 class SupplierViewSet(CustomModelViewSet):
@@ -63,25 +64,8 @@ class SupplierViewSet(CustomModelViewSet):
     def perform_update(self, serializer):
         old_val = serializer.instance.supplier_name
         instance = serializer.save()
-        if old_val and old_val != instance.supplier_name:
-            for goods_obj in Goods.objects.filter(is_delete=False, goods_supplier__icontains=old_val):
-                suppliers = list(goods_obj.goods_suppliers or [])
-                if not suppliers and goods_obj.goods_supplier:
-                    suppliers = [s.strip() for s in goods_obj.goods_supplier.replace("，", ",").split(",") if s.strip()]
-                if old_val in suppliers:
-                    updated_suppliers = [instance.supplier_name if s == old_val else s for s in suppliers]
-                    goods_obj.goods_suppliers = updated_suppliers
-                    goods_obj.goods_supplier = ", ".join(updated_suppliers)
-                    goods_obj.save(update_fields=["goods_suppliers", "goods_supplier", "update_datetime"])
+        GoodsService.from_request(self.request).sync_supplier_rename(old_val, instance.supplier_name)
 
     def destroy(self, request, *args, **kwargs):
-        instance_qs = self.get_object_list()
-        names = set(instance_qs.values_list("supplier_name", flat=True))
-        for goods_obj in Goods.objects.filter(is_delete=False).only("goods_supplier", "goods_suppliers"):
-            suppliers = list(goods_obj.goods_suppliers or [])
-            if not suppliers and goods_obj.goods_supplier:
-                suppliers = [s.strip() for s in goods_obj.goods_supplier.replace("，", ",").split(",") if s.strip()]
-            if any(name in names for name in suppliers):
-                return ErrorResponse(msg="所选供应商已被商品使用，无法直接删除")
-        instance_qs.update(is_delete=True)
+        GoodsService.from_request(request).delete_suppliers(self.get_object_list())
         return DetailResponse(data=[], msg="删除成功")
