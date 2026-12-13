@@ -5,7 +5,7 @@
         :fullscreen="ismobile ? true : isFullScreen"
         :append-to-body="true"
         bodyPadding="16px"
-        width="880px"
+        width="1060px"
         @closed="handleDialogClosed"
         @onChangeFullScreen="handleChangeFullScreen"
     >
@@ -95,12 +95,26 @@
                             <span v-else style="color: #909399; font-size: 12px;">暂无</span>
                         </template>
                     </el-table-column>
-                    <el-table-column label="商品描述" min-width="140" show-overflow-tooltip>
+                    <el-table-column label="商品描述" min-width="130" show-overflow-tooltip>
                         <template #default="{ row }">
                             <span>{{ getGoodsInfo(row.goods_code)?.goods_desc || '-' }}</span>
                         </template>
                     </el-table-column>
-                    <el-table-column label="到货数量" width="145" align="center">
+                    <el-table-column label="进货价格" width="145" align="center">
+                        <template #default="{ row }">
+                            <el-input-number
+                                v-model="row.purchase_price"
+                                :min="0"
+                                :max="99999999"
+                                :precision="2"
+                                :step="1"
+                                controls-position="right"
+                                size="small"
+                                style="width: 120px"
+                            />
+                        </template>
+                    </el-table-column>
+                    <el-table-column label="到货数量" width="140" align="center">
                         <template #default="{ row }">
                             <el-input-number
                                 v-model="row.goods_qty"
@@ -109,16 +123,21 @@
                                 :precision="0"
                                 controls-position="right"
                                 size="small"
-                                style="width: 120px"
+                                style="width: 115px"
                             />
                         </template>
                     </el-table-column>
-                    <el-table-column label="小计重量(kg)" width="105" align="right">
+                    <el-table-column label="小计成本" width="95" align="right">
+                        <template #default="{ row }">
+                            {{ calcRowCost(row).toFixed(2) }}
+                        </template>
+                    </el-table-column>
+                    <el-table-column label="小计重量(kg)" width="100" align="right">
                         <template #default="{ row }">
                             {{ calcRowWeight(row).toFixed(4) }}
                         </template>
                     </el-table-column>
-                    <el-table-column label="小计体积(m³)" width="105" align="right">
+                    <el-table-column label="小计体积(m³)" width="100" align="right">
                         <template #default="{ row }">
                             {{ calcRowVolume(row).toFixed(4) }}
                         </template>
@@ -199,7 +218,7 @@ const formData = ref<{
 }>({
     asn_code: '',
     supplier: '',
-    items: [{ goods_code: '', goods_qty: 1, goods_image: '' }],
+    items: [{ goods_code: '', goods_qty: 1, purchase_price: 0, goods_image: '' }],
 })
 
 const currentRules = computed<FormRules>(() => ({
@@ -261,9 +280,8 @@ const calcRowVolume = (row: AsnProductFormItem) => {
 }
 
 const calcRowCost = (row: AsnProductFormItem) => {
-    const g = getGoodsInfo(row.goods_code)
-    if (!g) return 0
-    return (g.goods_cost || 0) * (row.goods_qty || 0)
+    if (!row.goods_code) return 0
+    return (Number(row.purchase_price) || 0) * (Number(row.goods_qty) || 0)
 }
 
 const validItemCount = computed(() => formData.value.items.filter((i) => i.goods_code).length)
@@ -277,7 +295,7 @@ function handleChangeFullScreen(fullscreen: boolean) {
 }
 
 const addProductRow = () => {
-    formData.value.items.push({ goods_code: '', goods_qty: 1, goods_image: '' })
+    formData.value.items.push({ goods_code: '', goods_qty: 1, purchase_price: 0, goods_image: '' })
 }
 
 const removeProductRow = (index: number) => {
@@ -329,7 +347,9 @@ const onDropdownVisibleChange = (dropdownVisible: boolean) => {
 }
 
 const onGoodsChange = (row: AsnProductFormItem) => {
-    row.goods_image = getGoodsInfo(row.goods_code)?.goods_image || ''
+    const info = getGoodsInfo(row.goods_code)
+    row.goods_image = info?.goods_image || ''
+    row.purchase_price = info ? Number(info.goods_cost ?? 0) : 0
     if (!row.goods_qty || row.goods_qty < 1) {
         row.goods_qty = 1
     }
@@ -380,9 +400,10 @@ const open = async (item: AsnListItem | null = null, modeType: 'add' | 'edit' = 
                 ? item.details.map((d) => ({
                       goods_code: d.goods_code,
                       goods_qty: d.goods_qty,
+                      purchase_price: Number(d.purchase_price ?? getGoodsInfo(d.goods_code)?.goods_cost ?? 0),
                       goods_image: d.goods_image || getGoodsInfo(d.goods_code)?.goods_image || '',
                   }))
-                : [{ goods_code: '', goods_qty: 1, goods_image: '' }]
+                : [{ goods_code: '', goods_qty: 1, purchase_price: 0, goods_image: '' }]
         formData.value = {
             id: item.id,
             asn_code: item.asn_code,
@@ -393,7 +414,7 @@ const open = async (item: AsnListItem | null = null, modeType: 'add' | 'edit' = 
         formData.value = {
             asn_code: '',
             supplier: '',
-            items: [{ goods_code: '', goods_qty: 1, goods_image: '' }],
+            items: [{ goods_code: '', goods_qty: 1, purchase_price: 0, goods_image: '' }],
         }
     }
 }
@@ -430,6 +451,13 @@ const handleSave = async () => {
         ElMessage.warning('请完善所有产品明细行的商品编码和数量，或删除多余空行')
         return
     }
+    const hasInvalidPrice = formData.value.items.some(
+        (i) => i.purchase_price === undefined || i.purchase_price === null || Number.isNaN(Number(i.purchase_price)) || Number(i.purchase_price) < 0
+    )
+    if (hasInvalidPrice) {
+        ElMessage.warning('请输入有效的进货价格（不能小于 0）')
+        return
+    }
 
     try {
         loading.value = true
@@ -440,6 +468,7 @@ const handleSave = async () => {
             items: validItems.map((i) => ({
                 goods_code: i.goods_code,
                 goods_qty: i.goods_qty,
+                purchase_price: Number(i.purchase_price ?? 0),
                 goods_image: getRowImage(i),
             })),
         }

@@ -4,17 +4,22 @@
 @Remark: 收货管理（到货通知书 ASN、到货/卸货/分拣/上架/短少/多到货/收货明细）视图集
 """
 from django.db import transaction
-from django.utils import timezone
 from rest_framework.decorators import action
 
 from apps.custom_model_viewset import CustomModelViewSet
 from apps.goods.models import Goods, Supplier
 from apps.goods.views.serializers import generate_bar_code
-from apps.inbound.models import AsnDetail, AsnList, AsnPutawayRecord
+from apps.inbound.models import AsnDetail, AsnList
+from apps.inbound.services import (
+    generate_asn_code,
+    parse_and_build_asn_items,
+    putaway_asn_detail,
+    resolve_detail_purchase_price,
+)
 from apps.inbound.views.filters import AsnDetailFilterSet, AsnListFilterSet
 from apps.inbound.views.options import get_bin_stored_goods_map
 from apps.inbound.views.serializers import AsnDetailSerializer, AsnListSerializer
-from apps.stock.services import record_putaway_to_stock, sync_multiple_goods_stock
+from apps.stock.services import sync_multiple_goods_stock
 from apps.warehouse.models import BinSet, Warehouse
 from utils.jsonResponse import DetailResponse, ErrorResponse
 
@@ -24,95 +29,6 @@ def _get_operator_name(request) -> str:
     if user and getattr(user, "is_authenticated", False):
         return getattr(user, "name", "") or getattr(user, "username", "") or "系统"
     return "系统"
-
-
-def _generate_asn_code() -> str:
-    """生成到货通知书单号：ASN{YYYYMMDD}{序号}"""
-    order_day = timezone.now().strftime("%Y%m%d")
-    prefix = f"ASN{order_day}"
-    last_obj = (
-        AsnList.objects.filter(asn_code__startswith=prefix)
-        .order_by("-asn_code")
-        .first()
-    )
-    if last_obj and last_obj.asn_code[len(prefix):].isdigit():
-        seq = int(last_obj.asn_code[len(prefix):]) + 1
-    else:
-        seq = 1
-    return f"{prefix}{seq}"
-
-
-def _parse_and_build_asn_items(raw_items, asn_code: str, supplier_name: str, creater: str):
-    """校验并合并明细行（相同 goods_code 自动合并数量），计算重量/体积/成本"""
-    if not isinstance(raw_items, list) or len(raw_items) == 0:
-        raise ValueError("请至少添加一条商品明细")
-
-    merged_qty_map = {}
-    merged_image_map = {}
-    ordered_codes = []
-    for idx, item in enumerate(raw_items, start=1):
-        if not isinstance(item, dict):
-            raise ValueError(f"第 {idx} 行商品数据格式不正确")
-        code = str(item.get("goods_code") or "").strip()
-        if not code:
-            raise ValueError(f"第 {idx} 行请选择商品编码")
-        try:
-            qty = int(item.get("goods_qty") or 0)
-        except (TypeError, ValueError):
-            raise ValueError(f"商品 {code} 的数量必须为正整数")
-        if qty <= 0:
-            raise ValueError(f"商品 {code} 的数量必须大于 0")
-        if code not in merged_qty_map:
-            merged_qty_map[code] = 0
-            ordered_codes.append(code)
-        merged_qty_map[code] += qty
-        item_image = str(item.get("goods_image") or "").strip()
-        if item_image and not merged_image_map.get(code):
-            merged_image_map[code] = item_image
-
-    goods_map = {
-        g.goods_code: g
-        for g in Goods.objects.filter(goods_code__in=ordered_codes, is_delete=False)
-    }
-    missing = [code for code in ordered_codes if code not in goods_map]
-    if missing:
-        raise ValueError(f"商品编码不存在：{', '.join(missing)}")
-
-    detail_objs = []
-    total_weight = 0.0
-    total_volume = 0.0
-    total_cost = 0.0
-
-    for code in ordered_codes:
-        g = goods_map[code]
-        qty = merged_qty_map[code]
-        w = round((g.goods_weight or 0) * qty / 1000, 4)
-        v = round((g.unit_volume or 0) * qty, 4)
-        c = round((g.goods_cost or 0) * qty, 2)
-        total_weight = round(total_weight + w, 4)
-        total_volume = round(total_volume + v, 4)
-        total_cost = round(total_cost + c, 2)
-        fallback_image = str(g.goods_image or "").strip()
-        if not fallback_image and isinstance(g.goods_images, list) and g.goods_images:
-            fallback_image = str(g.goods_images[0] or "").strip()
-        goods_image = merged_image_map.get(code) or fallback_image
-        detail_objs.append(
-            AsnDetail(
-                asn_code=asn_code,
-                asn_status=1,
-                supplier=supplier_name,
-                goods_code=code,
-                goods_desc=g.goods_desc or "",
-                goods_image=goods_image,
-                goods_qty=qty,
-                goods_weight=w,
-                goods_volume=v,
-                goods_cost=c,
-                creater=creater,
-            )
-        )
-
-    return detail_objs, total_weight, total_volume, total_cost
 
 
 class AsnListViewSet(CustomModelViewSet):
@@ -154,13 +70,13 @@ class AsnListViewSet(CustomModelViewSet):
             return ErrorResponse(msg=f"供应商不存在：{supplier_name}")
 
         custom_asn = str(data.get("asn_code") or "").strip()
-        asn_code = custom_asn or _generate_asn_code()
+        asn_code = custom_asn or generate_asn_code()
         if AsnList.objects.filter(asn_code=asn_code, is_delete=False).exists():
             return ErrorResponse(msg=f"到货通知书单号已存在：{asn_code}")
 
         creater = _get_operator_name(request)
         try:
-            detail_objs, total_weight, total_volume, total_cost = _parse_and_build_asn_items(
+            detail_objs, total_weight, total_volume, total_cost = parse_and_build_asn_items(
                 data.get("items"), asn_code, supplier_name, creater
             )
         except ValueError as exc:
@@ -204,7 +120,7 @@ class AsnListViewSet(CustomModelViewSet):
 
         creater = _get_operator_name(request)
         try:
-            detail_objs, total_weight, total_volume, total_cost = _parse_and_build_asn_items(
+            detail_objs, total_weight, total_volume, total_cost = parse_and_build_asn_items(
                 data.get("items"), instance.asn_code, supplier_name, creater
             )
         except ValueError as exc:
@@ -359,7 +275,11 @@ class AsnListViewSet(CustomModelViewSet):
                 if detail.goods_code not in actual_map:
                     return ErrorResponse(msg=f"缺少商品 {detail.goods_code} 的实际到货数量")
                 actual_qty = actual_map[detail.goods_code]
-                unit_cost = goods_cost_map.get(detail.goods_code, 0.0)
+                unit_cost = resolve_detail_purchase_price(
+                    detail,
+                    fallback_goods_cost=goods_cost_map.get(detail.goods_code, 0.0),
+                )
+                detail.purchase_price = unit_cost
                 diff = detail.goods_qty - actual_qty
 
                 detail.goods_actual_qty = actual_qty
@@ -422,6 +342,7 @@ class AsnDetailViewSet(CustomModelViewSet):
         "goods_damage_qty": "到货破损数量",
         "goods_weight": "商品重量(kg)",
         "goods_volume": "商品体积(m³)",
+        "purchase_price": "进货价格",
         "goods_cost": "商品成本",
         "supplier": "供应商",
         "creater": "创建人",
@@ -479,50 +400,15 @@ class AsnDetailViewSet(CustomModelViewSet):
             )
 
         creater = _get_operator_name(request)
-        with transaction.atomic():
-            detail.sorted_qty += qty
-            prop_lower = (bin_obj.bin_property or "").lower()
-            if "damage" in prop_lower or "破损" in prop_lower or "残次" in prop_lower:
-                detail.goods_damage_qty += qty
-            if remaining == 0:
-                detail.asn_status = 5
-            detail.save()
-
-            AsnPutawayRecord.objects.create(
-                asn_code=detail.asn_code,
-                asn_detail_id=str(detail.id),
-                goods_code=detail.goods_code,
-                goods_desc=detail.goods_desc,
-                goods_image=detail.goods_image,
-                bin_name=bin_obj.bin_name,
-                bin_size=bin_obj.bin_size,
-                bin_property=bin_obj.bin_property,
-                qty=qty,
-                creater=creater,
-                creator=request.user if getattr(request.user, "is_authenticated", False) else None,
-            )
-
-            if bin_obj.empty_label:
-                bin_obj.empty_label = False
-                bin_obj.save(update_fields=["empty_label", "update_datetime"])
-
-            record_putaway_to_stock(
-                asn_code=detail.asn_code,
-                goods_code=detail.goods_code,
-                goods_desc=detail.goods_desc,
+        try:
+            detail = putaway_asn_detail(
+                detail=detail,
                 bin_obj=bin_obj,
                 qty=qty,
                 creater=creater,
                 user=request.user,
             )
-
-            if remaining == 0:
-                has_other_sorting = AsnDetail.objects.filter(
-                    asn_code=detail.asn_code,
-                    asn_status=4,
-                    is_delete=False,
-                ).exists()
-                if not has_other_sorting:
-                    AsnList.objects.filter(asn_code=detail.asn_code, is_delete=False).update(asn_status=5)
+        except ValueError as exc:
+            return ErrorResponse(msg=str(exc))
 
         return DetailResponse(data=self.get_serializer(detail).data, msg="上架成功")

@@ -12,6 +12,11 @@ from apps.custom_model_viewset import CustomModelViewSet
 from apps.goods.models import Goods
 from apps.goods.views.serializers import generate_bar_code
 from apps.outbound.models import Customer, DispatchList, DnDetail, DnList, Driver, PickingList, WavePick
+from apps.outbound.services import (
+    apply_fifo_cost_on_dispatch,
+    parse_and_build_dn_items,
+    resolve_dn_detail_sale_price,
+)
 from apps.outbound.views.filters import (
     DnDetailFilterSet,
     DnListFilterSet,
@@ -129,88 +134,6 @@ def _ensure_driver_exists(driver_name: str, creater: str, user=None) -> Driver:
     )
 
 
-def _get_goods_unit_price(goods_obj: Goods) -> float:
-    price = float(goods_obj.goods_price or 0)
-    if price > 0:
-        return price
-    return float(goods_obj.goods_cost or 0)
-
-
-def _parse_and_build_dn_items(raw_items, dn_code: str, customer_name: str, creater: str):
-    """校验并合并发货单明细行（相同 goods_code 自动合并数量），计算重量/体积/金额"""
-    if not isinstance(raw_items, list) or len(raw_items) == 0:
-        raise ValueError("请至少添加一条商品明细")
-
-    merged_qty_map = {}
-    merged_image_map = {}
-    ordered_codes = []
-    for idx, item in enumerate(raw_items, start=1):
-        if not isinstance(item, dict):
-            raise ValueError(f"第 {idx} 行商品数据格式不正确")
-        code = str(item.get("goods_code") or "").strip()
-        if not code:
-            raise ValueError(f"第 {idx} 行请选择商品编码")
-        try:
-            qty = int(item.get("goods_qty") or 0)
-        except (TypeError, ValueError):
-            raise ValueError(f"商品 {code} 的数量必须为正整数")
-        if qty <= 0:
-            raise ValueError(f"商品 {code} 的数量必须大于 0")
-        if code not in merged_qty_map:
-            merged_qty_map[code] = 0
-            ordered_codes.append(code)
-        merged_qty_map[code] += qty
-        item_image = str(item.get("goods_image") or "").strip()
-        if item_image and not merged_image_map.get(code):
-            merged_image_map[code] = item_image
-
-    goods_map = {
-        g.goods_code: g
-        for g in Goods.objects.filter(goods_code__in=ordered_codes, is_delete=False)
-    }
-    missing = [code for code in ordered_codes if code not in goods_map]
-    if missing:
-        raise ValueError(f"商品编码不存在：{', '.join(missing)}")
-
-    detail_objs = []
-    total_weight = 0.0
-    total_volume = 0.0
-    total_cost = 0.0
-
-    for code in ordered_codes:
-        g = goods_map[code]
-        qty = merged_qty_map[code]
-        w = round((g.goods_weight or 0) * qty / 1000, 4)
-        v = round((g.unit_volume or 0) * qty, 4)
-        unit_price = _get_goods_unit_price(g)
-        c = round(unit_price * qty, 2)
-        total_weight = round(total_weight + w, 4)
-        total_volume = round(total_volume + v, 4)
-        total_cost = round(total_cost + c, 2)
-        fallback_image = str(g.goods_image or "").strip()
-        if not fallback_image and isinstance(g.goods_images, list) and g.goods_images:
-            fallback_image = str(g.goods_images[0] or "").strip()
-        goods_image = merged_image_map.get(code) or fallback_image
-        detail_objs.append(
-            DnDetail(
-                dn_code=dn_code,
-                dn_status=1,
-                customer=customer_name,
-                goods_code=code,
-                goods_desc=g.goods_desc or "",
-                goods_image=goods_image,
-                goods_qty=qty,
-                goods_weight=w,
-                goods_volume=v,
-                goods_cost=c,
-                creater=creater,
-                back_order_label=False,
-            )
-        )
-
-    return detail_objs, total_weight, total_volume, total_cost
-
-
 def _release_single_dn(dn_obj: DnList, creater: str, user=None) -> dict:
     """
     释放单笔新发货单（dn_status=2 -> 3），生成拣货单 PickingList；
@@ -247,9 +170,7 @@ def _release_single_dn(dn_obj: DnList, creater: str, user=None) -> dict:
         unit_volume = (g.unit_volume or 0.0) if g else (
             (detail.goods_volume / detail.goods_qty) if detail.goods_qty else 0.0
         )
-        unit_price = _get_goods_unit_price(g) if g else (
-            (detail.goods_cost / detail.goods_qty) if detail.goods_qty else 0.0
-        )
+        unit_price = resolve_dn_detail_sale_price(detail, goods_obj=g)
 
         candidate_bins = list(
             StockBin.objects.select_for_update()
@@ -304,6 +225,7 @@ def _release_single_dn(dn_obj: DnList, creater: str, user=None) -> dict:
                 detail.dn_status = 3
                 detail.goods_weight = round(unit_weight_kg * allocated, 4)
                 detail.goods_volume = round(unit_volume * allocated, 4)
+                detail.sale_price = unit_price
                 detail.goods_cost = round(unit_price * allocated, 2)
                 detail.save()
 
@@ -318,6 +240,7 @@ def _release_single_dn(dn_obj: DnList, creater: str, user=None) -> dict:
                         goods_qty=back_qty,
                         goods_weight=round(unit_weight_kg * back_qty, 4),
                         goods_volume=round(unit_volume * back_qty, 4),
+                        sale_price=unit_price,
                         goods_cost=round(unit_price * back_qty, 2),
                         creater=creater,
                         back_order_label=True,
@@ -341,6 +264,7 @@ def _release_single_dn(dn_obj: DnList, creater: str, user=None) -> dict:
                     goods_qty=need_qty,
                     goods_weight=detail.goods_weight,
                     goods_volume=detail.goods_volume,
+                    sale_price=unit_price,
                     goods_cost=detail.goods_cost,
                     creater=creater,
                     back_order_label=True,
@@ -451,6 +375,8 @@ class DnListViewSet(CustomModelViewSet):
         "total_weight": "总重量(kg)",
         "total_volume": "总体积(m³)",
         "total_cost": "总金额",
+        "total_fifo_cost": "FIFO总成本",
+        "total_gross_profit": "总毛利",
         "customer": "客户",
         "back_order_label_text": "是否欠货单",
         "creater": "创建人",
@@ -472,7 +398,7 @@ class DnListViewSet(CustomModelViewSet):
         creater = _get_operator_name(request)
         auth_user = _get_auth_user(request)
         try:
-            detail_objs, total_weight, total_volume, total_cost = _parse_and_build_dn_items(
+            detail_objs, total_weight, total_volume, total_cost = parse_and_build_dn_items(
                 data.get("items"), dn_code, customer_name, creater
             )
         except ValueError as exc:
@@ -517,7 +443,7 @@ class DnListViewSet(CustomModelViewSet):
         creater = _get_operator_name(request)
         auth_user = _get_auth_user(request)
         try:
-            detail_objs, total_weight, total_volume, total_cost = _parse_and_build_dn_items(
+            detail_objs, total_weight, total_volume, total_cost = parse_and_build_dn_items(
                 data.get("items"), instance.dn_code, customer_name, creater
             )
         except ValueError as exc:
@@ -931,6 +857,13 @@ class DnListViewSet(CustomModelViewSet):
             instance.dn_status = 5
             instance.save(update_fields=["dn_status", "update_datetime"])
 
+            apply_fifo_cost_on_dispatch(
+                dn_obj=instance,
+                dn_details=dn_details,
+                creater=creater,
+                user=request.user,
+            )
+
             sync_multiple_goods_stock(
                 affected_codes,
                 creater=creater,
@@ -1046,7 +979,10 @@ class DnDetailViewSet(CustomModelViewSet):
         "delivery_damage_qty": "到货破损",
         "goods_weight": "商品重量(kg)",
         "goods_volume": "商品体积(m³)",
+        "sale_price": "销售单价",
         "goods_cost": "商品金额",
+        "fifo_cost": "FIFO成本",
+        "gross_profit": "毛利",
         "customer": "客户",
         "back_order_label_text": "是否欠货单",
         "creater": "创建人",

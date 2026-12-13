@@ -48,6 +48,7 @@ class AsnDetail(CoreModel):
     goods_damage_qty = models.BigIntegerField(default=0, verbose_name="到货破损数量", help_text="到货破损数量")
     goods_weight = models.FloatField(default=0, verbose_name="商品重量(kg)", help_text="商品重量(单位:千克)")
     goods_volume = models.FloatField(default=0, verbose_name="商品体积(m³)", help_text="商品体积(单位:立方米)")
+    purchase_price = models.FloatField(null=True, blank=True, default=None, verbose_name="进货价格", help_text="进货单价")
     goods_cost = models.FloatField(default=0, verbose_name="商品成本", help_text="商品成本")
     creater = models.CharField(max_length=255, blank=True, default="", verbose_name="创建人", help_text="创建人")
     is_delete = models.BooleanField(default=False, verbose_name="是否逻辑删除", help_text="是否逻辑删除")

@@ -11,6 +11,8 @@ from apps.stock.views import (
     ManualCyclecountRecorderViewSet,
     OccupiedBinViewSet,
     StockBinViewSet,
+    StockCostAllocationViewSet,
+    StockCostLayerViewSet,
     StockGoodsSearchView,
     StockListViewSet,
     StockQtyRecorderViewSet,
@@ -27,6 +29,8 @@ router.register("cyclecountrecorder", CyclecountRecorderViewSet, basename="stock
 router.register("handcount", ManualCyclecountModeViewSet, basename="stock-handcount")
 router.register("handcountrecorder", ManualCyclecountRecorderViewSet, basename="stock-handcount-recorder")
 router.register("qtyrecorder", StockQtyRecorderViewSet, basename="stock-qty-recorder")
+router.register("costlayer", StockCostLayerViewSet, basename="stock-cost-layer")
+router.register("costallocation", StockCostAllocationViewSet, basename="stock-cost-allocation")
 
 urlpatterns = [
     path("goods_search/", StockGoodsSearchView.as_view(), name="stock-goods-search"),

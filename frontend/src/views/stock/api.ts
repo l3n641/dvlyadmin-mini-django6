@@ -94,6 +94,58 @@ export interface TargetBinOption {
     stored_goods: Array<{ goods_code: string; total_qty: number }>
 }
 
+export interface StockCostLayerItem {
+    id: string
+    goods_code: string
+    goods_desc: string
+    source_type: string
+    source_type_label: string
+    source_code: string
+    source_detail_id: string
+    supplier: string
+    unit_cost: number
+    in_qty: number
+    consumed_qty: number
+    remaining_qty: number
+    remaining_value: number
+    in_datetime: string
+    creater: string
+    remark: string
+    create_datetime?: string
+    update_datetime?: string
+}
+
+export interface StockCostLayerSummary {
+    total_batch_count: number
+    active_batch_count: number
+    total_in_qty: number
+    total_remaining_qty: number
+    total_remaining_value: number
+}
+
+export interface StockCostAllocationItem {
+    id: string
+    dn_code: string
+    dn_detail_id: string
+    goods_code: string
+    goods_desc: string
+    customer: string
+    cost_layer: string
+    source_type: string
+    source_type_label: string
+    source_code: string
+    allocated_qty: number
+    unit_cost: number
+    total_cost: number
+    sale_unit_price: number
+    sale_amount: number
+    gross_profit: number
+    gross_margin_rate: number
+    allocated_datetime: string
+    creater: string
+    create_datetime?: string
+}
+
 export function getBinPropertyTagType(prop?: string): 'success' | 'danger' | 'warning' | 'info' {
     const val = (prop || '').trim().toLowerCase()
     if (val.includes('damage') || val.includes('破损') || val.includes('残次')) {
@@ -218,6 +270,33 @@ export function searchTargetBins(params: { q?: string; exclude_bin?: string }) {
     return ajaxGet<TargetBinOption[]>({ url: '/api/stock/bin_options/', params })
 }
 
+export function costLayerList(params?: PageQuery) {
+    return ajaxGet<PageData<StockCostLayerItem>>({ url: '/api/stock/costlayer/', params })
+}
+
+export function costLayerExport(queryParams?: ApiParams, params?: ApiParams) {
+    return ajaxDownloadExcel({ url: '/api/stock/costlayer/export_data/', queryParams, params })
+}
+
+export function costLayerSummary(params?: ApiParams) {
+    return ajaxGet<StockCostLayerSummary>({ url: '/api/stock/costlayer/summary/', params })
+}
+
+export function costLayerInitOpening() {
+    return ajaxPost<{ created_layers: number; total_qty: number; skipped_goods: number }>({
+        url: '/api/stock/costlayer/init_opening/',
+        params: {},
+    })
+}
+
+export function costAllocationList(params?: PageQuery) {
+    return ajaxGet<PageData<StockCostAllocationItem>>({ url: '/api/stock/costallocation/', params })
+}
+
+export function costAllocationExport(queryParams?: ApiParams, params?: ApiParams) {
+    return ajaxDownloadExcel({ url: '/api/stock/costallocation/export_data/', queryParams, params })
+}
+
 export default {
     stocklistList,
     stocklistExport,
@@ -245,4 +324,10 @@ export default {
     handcountRecorderExport,
     searchStockGoods,
     searchTargetBins,
+    costLayerList,
+    costLayerExport,
+    costLayerSummary,
+    costLayerInitOpening,
+    costAllocationList,
+    costAllocationExport,
 }

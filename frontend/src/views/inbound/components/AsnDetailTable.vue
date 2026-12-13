@@ -40,6 +40,12 @@
                     />
                     <span v-else style="color: #909399; font-size: 12px;">暂无图片</span>
                 </template>
+                <template #purchase_price="scope">
+                    {{ Number(scope.row.purchase_price || 0).toFixed(2) }}
+                </template>
+                <template #goods_cost="scope">
+                    {{ Number(scope.row.goods_cost || 0).toFixed(2) }}
+                </template>
                 <el-table-column v-if="showPutaway" label="操作" fixed="right" width="110">
                     <template #header>
                         <div style="display: flex; justify-content: space-between; align-items: center;">

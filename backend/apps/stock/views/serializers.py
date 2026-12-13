@@ -9,6 +9,8 @@ from apps.stock.models import (
     ManualCyclecountMode,
     QtyRecorder,
     StockBin,
+    StockCostAllocation,
+    StockCostLayer,
     StockList,
 )
 from apps.warehouse.models import BinSet
@@ -201,3 +203,88 @@ class QtyRecorderSerializer(CustomModelSerializer):
             "create_datetime",
             "update_datetime",
         ]
+
+
+SOURCE_TYPE_LABEL_MAP = dict(StockCostLayer.SOURCE_TYPE_CHOICES)
+
+
+class StockCostLayerSerializer(CustomModelSerializer):
+    """库存成本批次序列化器"""
+
+    source_type_label = serializers.SerializerMethodField()
+    remaining_value = serializers.SerializerMethodField()
+    consumed_qty = serializers.SerializerMethodField()
+
+    class Meta:
+        model = StockCostLayer
+        fields = [
+            "id",
+            "goods_code",
+            "goods_desc",
+            "source_type",
+            "source_type_label",
+            "source_code",
+            "source_detail_id",
+            "supplier",
+            "unit_cost",
+            "in_qty",
+            "consumed_qty",
+            "remaining_qty",
+            "remaining_value",
+            "in_datetime",
+            "creater",
+            "remark",
+            "create_datetime",
+            "update_datetime",
+        ]
+
+    def get_source_type_label(self, obj):
+        return SOURCE_TYPE_LABEL_MAP.get(obj.source_type, obj.source_type)
+
+    def get_consumed_qty(self, obj):
+        return max(0, int(obj.in_qty or 0) - int(obj.remaining_qty or 0))
+
+    def get_remaining_value(self, obj):
+        return round(float(obj.remaining_qty or 0) * float(obj.unit_cost or 0), 2)
+
+
+class StockCostAllocationSerializer(CustomModelSerializer):
+    """出库成本分摊明细序列化器"""
+
+    source_type_label = serializers.SerializerMethodField()
+    gross_margin_rate = serializers.SerializerMethodField()
+
+    class Meta:
+        model = StockCostAllocation
+        fields = [
+            "id",
+            "dn_code",
+            "dn_detail_id",
+            "goods_code",
+            "goods_desc",
+            "customer",
+            "cost_layer",
+            "source_type",
+            "source_type_label",
+            "source_code",
+            "allocated_qty",
+            "unit_cost",
+            "total_cost",
+            "sale_unit_price",
+            "sale_amount",
+            "gross_profit",
+            "gross_margin_rate",
+            "allocated_datetime",
+            "creater",
+            "create_datetime",
+            "update_datetime",
+        ]
+
+    def get_source_type_label(self, obj):
+        return SOURCE_TYPE_LABEL_MAP.get(obj.source_type, obj.source_type)
+
+    def get_gross_margin_rate(self, obj):
+        sale_amount = float(obj.sale_amount or 0)
+        if sale_amount <= 0:
+            return 0.0
+        return round((float(obj.gross_profit or 0) / sale_amount) * 100.0, 2)

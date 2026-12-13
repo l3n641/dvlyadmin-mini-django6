@@ -1,3 +1,8 @@
+# -*- coding: utf-8 -*-
+
+"""
+@Remark: 库存管理核心业务服务（库位库存、总库存同步、移库、盘点、期初回填）
+"""
 from __future__ import annotations
 
 from collections import defaultdict
@@ -15,7 +20,12 @@ from apps.stock.models import (
     ManualCyclecountMode,
     QtyRecorder,
     StockBin,
+    StockCostLayer,
     StockList,
+)
+from apps.stock.services.cost_fifo_service import (
+    init_opening_cost_layers,
+    record_inbound_cost_layer,
 )
 from apps.warehouse.models import BinSet
 
@@ -290,9 +300,12 @@ def record_putaway_to_stock(
     qty: int,
     creater: str = "",
     t_code: str = "",
+    asn_detail_id: str = "",
+    unit_cost: float | None = None,
+    supplier: str = "",
     user=None,
 ) -> StockBin:
-    """收货上架时同步写入 StockBin、流水、动态盘点及 StockList。"""
+    """收货上架时同步写入 StockBin、成本批次层(非破损库位)、流水、动态盘点及 StockList。"""
     stock_bin = StockBin.objects.filter(
         bin_name=bin_obj.bin_name,
         goods_code=goods_code,
@@ -338,6 +351,20 @@ def record_putaway_to_stock(
         creator=user if user and getattr(user, "is_authenticated", False) else None,
     )
 
+    if get_bin_property_bucket(bin_obj.bin_property) != "damage_stock":
+        record_inbound_cost_layer(
+            goods_code=goods_code,
+            qty=int(qty),
+            unit_cost=unit_cost,
+            source_type=StockCostLayer.SOURCE_TYPE_ASN,
+            source_code=asn_code or "",
+            source_detail_id=str(asn_detail_id or ""),
+            goods_desc=goods_desc or "",
+            supplier=supplier or "",
+            creater=creater or "",
+            user=user,
+        )
+
     refresh_bin_empty_label(bin_obj.bin_name)
     upsert_daily_cyclecount(
         bin_name=bin_obj.bin_name,
@@ -346,7 +373,7 @@ def record_putaway_to_stock(
         creater=creater,
         user=user,
     )
-    sync_goods_stock(goods_code, goods_desc=goods_desc, creater=creater, user=user)
+    sync_goods_stock(goods_code, goods_desc=goods_desc, supplier=supplier, creater=creater, user=user)
     return stock_bin
 
 
@@ -568,7 +595,6 @@ def generate_manual_cyclecount(goods_code: str, creater: str = "", user=None) ->
 
     today = _get_today()
     batch_code = f"HC{datetime.now().strftime('%Y%m%d%H%M%S')}"
-    # 替换旧的未确认单项盘点草稿，避免同一商品重复堆积
     ManualCyclecountMode.objects.filter(cyclecount_status=0).delete()
 
     created: list[ManualCyclecountMode] = []
@@ -631,7 +657,7 @@ def confirm_manual_cyclecount(items: list[dict], creater: str = "", user=None) -
 
 @transaction.atomic
 def backfill_stock_from_inbound() -> dict:
-    """幂等回填已有收货上架与 ASN 数据到 StockBin / StockList。"""
+    """幂等回填已有收货上架与 ASN 数据到 StockBin / StockList / StockCostLayer。"""
     created_bins = 0
     if not StockBin.objects.filter(is_delete=False).exists():
         putaway_rows = (
@@ -694,4 +720,9 @@ def backfill_stock_from_inbound() -> dict:
         StockList.objects.values_list("goods_code", flat=True)
     )
     sync_multiple_goods_stock(codes, creater="system")
-    return {"created_bins": created_bins, "synced_goods": len(codes)}
+    opening_res = init_opening_cost_layers(creater="system")
+    return {
+        "created_bins": created_bins,
+        "synced_goods": len(codes),
+        "opening_cost_layers": opening_res,
+    }

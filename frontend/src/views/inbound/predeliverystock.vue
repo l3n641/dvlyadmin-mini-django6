@@ -16,6 +16,8 @@ const columns: CrudColumn[] = [
     { label: '商品主图', prop: 'goods_image', width: '90' },
     { label: '商品描述', prop: 'goods_desc', minWidth: '160' },
     { label: '到货通知书数量', prop: 'goods_qty', width: '130' },
+    { label: '进货价格', prop: 'purchase_price', width: '105' },
+    { label: '商品成本', prop: 'goods_cost', width: '105' },
     { label: '商品重量(kg)', prop: 'goods_weight', width: '120' },
     { label: '商品体积(m³)', prop: 'goods_volume', width: '120' },
     { label: '供应商', prop: 'supplier', minWidth: '140' },

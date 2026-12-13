@@ -293,6 +293,23 @@ class Initialize:
                 "cache": True,
                 "visible": True,
             },
+            {
+                "id": "outbound_menu_profit_001",
+                "creator_id": self.creator_id,
+                "parent_id": "outbound_menu_dir_001",
+                "icon": "DataAnalysis",
+                "name": "利润统计(FIFO)",
+                "sort": 11,
+                "type": 1,
+                "link_url": "",
+                "web_path": "/profit",
+                "component": "outbound/profit",
+                "component_name": "profit",
+                "status": True,
+                "isautopm": False,
+                "cache": True,
+                "visible": True,
+            },
         ]
         self.save(Menu, self.menu_data, "发货管理菜单")
 
@@ -348,6 +365,9 @@ class Initialize:
             {"id": 706, "menu_id": "outbound_menu_wavepick_001", "name": "解散波次", "value": "wavepick:Cancel", "api": "/api/outbound/wavepick/{id}/cancel/", "method": 1},
             {"id": 707, "menu_id": "outbound_menu_wavepick_001", "name": "删除", "value": "wavepick:Delete", "api": "/api/outbound/wavepick/{id}/", "method": 3},
             {"id": 708, "menu_id": "outbound_menu_wavepick_001", "name": "导出", "value": "wavepick:Export", "api": "/api/outbound/wavepick/export_data/", "method": 1},
+            # 利润统计(FIFO) (profit)
+            {"id": 711, "menu_id": "outbound_menu_profit_001", "name": "查询", "value": "profit:Search", "api": "/api/outbound/profit/summary/", "method": 0},
+            {"id": 712, "menu_id": "outbound_menu_profit_001", "name": "导出分摊明细", "value": "profit:Export", "api": "/api/stock/costallocation/export_data/", "method": 1},
         ]
         self.save(MenuButton, self.menu_button_data, "发货管理菜单按钮权限")
 

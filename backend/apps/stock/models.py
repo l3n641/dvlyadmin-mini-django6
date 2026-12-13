@@ -118,3 +118,84 @@ class ManualCyclecountMode(CoreModel):
         verbose_name = "单项盘点"
         verbose_name_plural = verbose_name
         ordering = ["bin_name", "goods_code", "-id"]
+
+
+class StockCostLayer(CoreModel):
+    """库存成本批次表（记录每批入库进货价及当前剩余库存，支撑 FIFO 成本核算）"""
+
+    SOURCE_TYPE_ASN = "ASN"
+    SOURCE_TYPE_OPENING = "OPENING"
+    SOURCE_TYPE_ADJUST_IN = "ADJUST_IN"
+    SOURCE_TYPE_RETURN = "RETURN"
+    SOURCE_TYPE_CHOICES = (
+        (SOURCE_TYPE_ASN, "采购入库"),
+        (SOURCE_TYPE_OPENING, "期初库存"),
+        (SOURCE_TYPE_ADJUST_IN, "盘盈入库"),
+        (SOURCE_TYPE_RETURN, "退货入库"),
+    )
+
+    goods_code = models.CharField(max_length=255, db_index=True, verbose_name="商品编码")
+    goods_desc = models.CharField(max_length=255, blank=True, default="", verbose_name="商品描述")
+    source_type = models.CharField(
+        max_length=32,
+        choices=SOURCE_TYPE_CHOICES,
+        default=SOURCE_TYPE_ASN,
+        db_index=True,
+        verbose_name="来源类型",
+    )
+    source_code = models.CharField(max_length=255, blank=True, default="", db_index=True, verbose_name="来源单号")
+    source_detail_id = models.CharField(max_length=64, blank=True, default="", db_index=True, verbose_name="来源明细ID")
+    supplier = models.CharField(max_length=255, blank=True, default="", verbose_name="供应商")
+    unit_cost = models.FloatField(default=0, verbose_name="单位进货成本")
+    in_qty = models.BigIntegerField(default=0, verbose_name="入库数量")
+    remaining_qty = models.BigIntegerField(default=0, db_index=True, verbose_name="剩余库存数")
+    in_datetime = models.DateTimeField(default=timezone.now, db_index=True, verbose_name="入库时间")
+    creater = models.CharField(max_length=255, blank=True, default="", verbose_name="操作人")
+    remark = models.CharField(max_length=255, blank=True, default="", verbose_name="备注")
+    is_delete = models.BooleanField(default=False, verbose_name="是否逻辑删除")
+
+    class Meta:
+        db_table = "stock_cost_layer"
+        verbose_name = "库存成本批次"
+        verbose_name_plural = verbose_name
+        ordering = ["-in_datetime", "-id"]
+
+    def __str__(self):
+        return f"{self.goods_code} [{self.source_code}] unit={self.unit_cost} rem={self.remaining_qty}/{self.in_qty}"
+
+
+class StockCostAllocation(CoreModel):
+    """出库成本分摊明细表（记录每笔发货单按 FIFO 消耗的批次、成本与毛利）"""
+
+    dn_code = models.CharField(max_length=255, db_index=True, verbose_name="发货单号")
+    dn_detail_id = models.CharField(max_length=64, db_index=True, verbose_name="发货明细ID")
+    goods_code = models.CharField(max_length=255, db_index=True, verbose_name="商品编码")
+    goods_desc = models.CharField(max_length=255, blank=True, default="", verbose_name="商品描述")
+    customer = models.CharField(max_length=255, blank=True, default="", verbose_name="客户")
+    cost_layer = models.ForeignKey(
+        StockCostLayer,
+        on_delete=models.PROTECT,
+        db_constraint=False,
+        related_name="allocations",
+        verbose_name="关联成本批次",
+    )
+    source_type = models.CharField(max_length=32, blank=True, default="", verbose_name="批次来源类型")
+    source_code = models.CharField(max_length=255, blank=True, default="", verbose_name="批次来源单号")
+    allocated_qty = models.BigIntegerField(default=0, verbose_name="消耗数量")
+    unit_cost = models.FloatField(default=0, verbose_name="批次单位成本")
+    total_cost = models.FloatField(default=0, verbose_name="分摊成本")
+    sale_unit_price = models.FloatField(default=0, verbose_name="销售单价")
+    sale_amount = models.FloatField(default=0, verbose_name="销售金额")
+    gross_profit = models.FloatField(default=0, verbose_name="毛利")
+    allocated_datetime = models.DateTimeField(default=timezone.now, db_index=True, verbose_name="扣减时间")
+    creater = models.CharField(max_length=255, blank=True, default="", verbose_name="操作人")
+    is_delete = models.BooleanField(default=False, verbose_name="是否逻辑删除")
+
+    class Meta:
+        db_table = "stock_cost_allocation"
+        verbose_name = "出库成本分摊明细"
+        verbose_name_plural = verbose_name
+        ordering = ["-allocated_datetime", "-id"]
+
+    def __str__(self):
+        return f"{self.dn_code} - {self.goods_code} qty={self.allocated_qty} cost={self.total_cost}"

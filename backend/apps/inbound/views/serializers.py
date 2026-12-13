@@ -39,26 +39,45 @@ class AsnDetailSerializer(BaseInboundSerializer):
     def get_pending_putaway_qty(self, obj):
         return max((obj.goods_actual_qty or 0) - (obj.sorted_qty or 0), 0)
 
+    def _get_goods_meta(self, goods_code: str) -> dict:
+        cache = getattr(self, "_goods_meta_cache", None)
+        if cache is None:
+            cache = {}
+            self._goods_meta_cache = cache
+        if goods_code not in cache:
+            goods_row = (
+                Goods.objects.filter(goods_code=goods_code, is_delete=False)
+                .values("goods_image", "goods_images", "goods_cost")
+                .first()
+            )
+            img = ""
+            cost = 0.0
+            if goods_row:
+                img = str(goods_row.get("goods_image") or "").strip()
+                if not img and isinstance(goods_row.get("goods_images"), list) and goods_row["goods_images"]:
+                    img = str(goods_row["goods_images"][0] or "").strip()
+                cost = float(goods_row.get("goods_cost") or 0)
+            cache[goods_code] = {"goods_image": img, "goods_cost": cost}
+        return cache[goods_code]
+
     def to_representation(self, instance):
         data = super().to_representation(instance)
         if not data.get("goods_image") and instance.goods_code:
-            cache = getattr(self, "_goods_img_cache", None)
-            if cache is None:
-                cache = {}
-                self._goods_img_cache = cache
-            if instance.goods_code not in cache:
-                goods_row = (
-                    Goods.objects.filter(goods_code=instance.goods_code, is_delete=False)
-                    .values("goods_image", "goods_images")
-                    .first()
-                )
-                img = ""
-                if goods_row:
-                    img = str(goods_row.get("goods_image") or "").strip()
-                    if not img and isinstance(goods_row.get("goods_images"), list) and goods_row["goods_images"]:
-                        img = str(goods_row["goods_images"][0] or "").strip()
-                cache[instance.goods_code] = img
-            data["goods_image"] = cache[instance.goods_code]
+            data["goods_image"] = self._get_goods_meta(instance.goods_code)["goods_image"]
+        if instance.purchase_price is not None:
+            data["purchase_price"] = round(float(instance.purchase_price), 2)
+        else:
+            base_qty = (
+                instance.goods_actual_qty
+                if (instance.asn_status >= 4 and instance.goods_actual_qty)
+                else instance.goods_qty
+            )
+            if base_qty and instance.goods_cost:
+                data["purchase_price"] = round(float(instance.goods_cost) / base_qty, 2)
+            elif instance.goods_code:
+                data["purchase_price"] = round(self._get_goods_meta(instance.goods_code)["goods_cost"], 2)
+            else:
+                data["purchase_price"] = 0.0
         return data
 
     class Meta:

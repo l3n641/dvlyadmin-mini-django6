@@ -34,6 +34,7 @@ export interface AsnDetailItem extends BaseModel {
     goods_damage_qty: number
     goods_weight: number
     goods_volume: number
+    purchase_price?: number
     goods_cost: number
     creater: string
 }
@@ -57,6 +58,7 @@ export interface AsnListItem extends BaseModel {
 export interface AsnProductFormItem {
     goods_code: string
     goods_qty: number
+    purchase_price?: number
     goods_image?: string
 }
 

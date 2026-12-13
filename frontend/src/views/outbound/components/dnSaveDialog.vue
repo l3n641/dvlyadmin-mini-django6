@@ -5,7 +5,7 @@
         :fullscreen="ismobile ? true : isFullScreen"
         :append-to-body="true"
         :bodyPadding="10"
-        width="920px"
+        width="1100px"
         @closed="handleDialogClosed"
         @onChangeFullScreen="handleChangeFullScreen"
     >
@@ -115,7 +115,21 @@
                             <span v-else>-</span>
                         </template>
                     </el-table-column>
-                    <el-table-column label="订单数量" width="140" align="center">
+                    <el-table-column label="销售单价" width="140" align="center">
+                        <template #default="{ row }">
+                            <el-input-number
+                                v-model="row.sale_price"
+                                :min="0"
+                                :max="99999999"
+                                :precision="2"
+                                :step="1"
+                                controls-position="right"
+                                size="small"
+                                style="width: 118px"
+                            />
+                        </template>
+                    </el-table-column>
+                    <el-table-column label="订单数量" width="135" align="center">
                         <template #default="{ row }">
                             <el-input-number
                                 v-model="row.goods_qty"
@@ -124,8 +138,13 @@
                                 :precision="0"
                                 controls-position="right"
                                 size="small"
-                                style="width: 118px"
+                                style="width: 112px"
                             />
+                        </template>
+                    </el-table-column>
+                    <el-table-column label="小计金额" width="95" align="right">
+                        <template #default="{ row }">
+                            {{ calcRowCost(row).toFixed(2) }}
                         </template>
                     </el-table-column>
                     <el-table-column label="小计重量(kg)" width="100" align="right">
@@ -214,7 +233,7 @@ const formData = ref<{
 }>({
     dn_code: '',
     customer: '',
-    items: [{ goods_code: '', goods_qty: 1, goods_image: '' }],
+    items: [{ goods_code: '', goods_qty: 1, sale_price: 0, goods_image: '' }],
 })
 
 const currentRules = computed<FormRules>(() => ({
@@ -277,10 +296,8 @@ const calcRowVolume = (row: DnProductFormItem) => {
 }
 
 const calcRowCost = (row: DnProductFormItem) => {
-    const g = getGoodsInfo(row.goods_code)
-    if (!g) return 0
-    const unitPrice = (g.goods_price || 0) > 0 ? g.goods_price : g.goods_cost || 0
-    return unitPrice * (row.goods_qty || 0)
+    if (!row.goods_code) return 0
+    return (Number(row.sale_price) || 0) * (Number(row.goods_qty) || 0)
 }
 
 const validItemCount = computed(() => formData.value.items.filter((i) => i.goods_code).length)
@@ -294,7 +311,7 @@ function handleChangeFullScreen(fullscreen: boolean) {
 }
 
 const addProductRow = () => {
-    formData.value.items.push({ goods_code: '', goods_qty: 1, goods_image: '' })
+    formData.value.items.push({ goods_code: '', goods_qty: 1, sale_price: 0, goods_image: '' })
 }
 
 const removeProductRow = (index: number) => {
@@ -345,8 +362,16 @@ const onDropdownVisibleChange = (dropdownVisible: boolean) => {
     }
 }
 
+const getDefaultSalePrice = (code: string) => {
+    const g = getGoodsInfo(code)
+    if (!g) return 0
+    return (g.goods_price || 0) > 0 ? Number(g.goods_price) : Number(g.goods_cost || 0)
+}
+
 const onGoodsChange = (row: DnProductFormItem) => {
-    row.goods_image = getGoodsInfo(row.goods_code)?.goods_image || ''
+    const g = getGoodsInfo(row.goods_code)
+    row.goods_image = g?.goods_image || ''
+    row.sale_price = row.goods_code ? getDefaultSalePrice(row.goods_code) : 0
     if (!row.goods_qty || row.goods_qty < 1) {
         row.goods_qty = 1
     }
@@ -397,9 +422,10 @@ const open = async (item: DnListItem | null = null, modeType: 'add' | 'edit' = '
                 ? item.details.map((d) => ({
                       goods_code: d.goods_code,
                       goods_qty: d.goods_qty,
+                      sale_price: Number(d.sale_price ?? getDefaultSalePrice(d.goods_code)),
                       goods_image: d.goods_image || getGoodsInfo(d.goods_code)?.goods_image || '',
                   }))
-                : [{ goods_code: '', goods_qty: 1, goods_image: '' }]
+                : [{ goods_code: '', goods_qty: 1, sale_price: 0, goods_image: '' }]
         formData.value = {
             id: item.id,
             dn_code: item.dn_code,
@@ -410,7 +436,7 @@ const open = async (item: DnListItem | null = null, modeType: 'add' | 'edit' = '
         formData.value = {
             dn_code: '',
             customer: '',
-            items: [{ goods_code: '', goods_qty: 1, goods_image: '' }],
+            items: [{ goods_code: '', goods_qty: 1, sale_price: 0, goods_image: '' }],
         }
     }
 }
@@ -447,6 +473,13 @@ const handleSave = async () => {
         ElMessage.warning('请完善所有产品明细行的商品编码和数量，或删除多余空行')
         return
     }
+    const hasInvalidPrice = formData.value.items.some(
+        (i) => i.sale_price === undefined || i.sale_price === null || Number.isNaN(Number(i.sale_price)) || Number(i.sale_price) < 0
+    )
+    if (hasInvalidPrice) {
+        ElMessage.warning('请输入有效的销售单价（不能小于 0）')
+        return
+    }
 
     try {
         loading.value = true
@@ -457,6 +490,7 @@ const handleSave = async () => {
             items: validItems.map((i) => ({
                 goods_code: i.goods_code,
                 goods_qty: i.goods_qty,
+                sale_price: Number(i.sale_price ?? 0),
                 goods_image: getRowImage(i),
             })),
         }

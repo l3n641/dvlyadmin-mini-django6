@@ -5,7 +5,7 @@
         :fullscreen="ismobile ? true : isFullScreen"
         :append-to-body="true"
         :bodyPadding="10"
-        width="920px"
+        width="1040px"
         @closed="handleDialogClosed"
         @onChangeFullScreen="handleChangeFullScreen"
     >
@@ -35,6 +35,16 @@
                     <el-descriptions-item label="客户电话">{{ viewData.customer_detail.customer_contact || '-' }}</el-descriptions-item>
                     <el-descriptions-item label="总重量(kg)">{{ Number(viewData.dn.total_weight || 0).toFixed(4) }}</el-descriptions-item>
                     <el-descriptions-item label="总体积(m³)">{{ Number(viewData.dn.total_volume || 0).toFixed(4) }}</el-descriptions-item>
+                    <el-descriptions-item label="销售总金额">{{ Number(viewData.dn.total_cost || 0).toFixed(2) }}</el-descriptions-item>
+                    <el-descriptions-item label="FIFO总成本 / 总毛利">
+                        <template v-if="viewData.dn.dn_status >= 5">
+                            {{ Number(viewData.dn.total_fifo_cost || 0).toFixed(2) }} /
+                            <span :style="{ color: Number(viewData.dn.total_gross_profit || 0) >= 0 ? '#67c23a' : '#f56c6c', fontWeight: 600 }">
+                                {{ Number(viewData.dn.total_gross_profit || 0).toFixed(2) }}
+                            </span>
+                        </template>
+                        <span v-else style="color: #909399;">发货后核算</span>
+                    </el-descriptions-item>
                     <el-descriptions-item v-if="viewData.dispatch_detail?.driver_name" label="派送司机">
                         {{ viewData.dispatch_detail.driver_name }} {{ viewData.dispatch_detail.contact ? `(${viewData.dispatch_detail.contact})` : '' }}
                     </el-descriptions-item>
@@ -62,9 +72,32 @@
                             <span v-else style="color: #909399; font-size: 12px;">暂无</span>
                         </template>
                     </el-table-column>
-                    <el-table-column prop="goods_desc" label="商品描述" min-width="150" show-overflow-tooltip />
-                    <el-table-column prop="goods_qty" label="订单数量" width="85" align="right" />
-                    <el-table-column prop="picked_qty" label="已拣数量" width="85" align="right" />
+                    <el-table-column prop="goods_desc" label="商品描述" min-width="140" show-overflow-tooltip />
+                    <el-table-column label="销售单价" width="88" align="right">
+                        <template #default="{ row }">{{ Number(row.sale_price || 0).toFixed(2) }}</template>
+                    </el-table-column>
+                    <el-table-column prop="goods_qty" label="订单数量" width="82" align="right" />
+                    <el-table-column prop="picked_qty" label="已拣数量" width="82" align="right" />
+                    <el-table-column label="销售金额" width="90" align="right">
+                        <template #default="{ row }">{{ Number(row.goods_cost || 0).toFixed(2) }}</template>
+                    </el-table-column>
+                    <el-table-column label="FIFO成本" width="90" align="right">
+                        <template #default="{ row }">
+                            <span v-if="row.dn_status >= 5">{{ Number(row.fifo_cost || 0).toFixed(2) }}</span>
+                            <span v-else style="color: #909399;">-</span>
+                        </template>
+                    </el-table-column>
+                    <el-table-column label="毛利" width="85" align="right">
+                        <template #default="{ row }">
+                            <span
+                                v-if="row.dn_status >= 5"
+                                :style="{ color: Number(row.gross_profit || 0) >= 0 ? '#67c23a' : '#f56c6c', fontWeight: 600 }"
+                            >
+                                {{ Number(row.gross_profit || 0).toFixed(2) }}
+                            </span>
+                            <span v-else style="color: #909399;">-</span>
+                        </template>
+                    </el-table-column>
                     <el-table-column prop="intransit_qty" label="在途数量" width="85" align="right" />
                     <el-table-column prop="delivery_actual_qty" label="实到数量" width="85" align="right" />
                     <el-table-column prop="delivery_shortage_qty" label="短少" width="70" align="right" />

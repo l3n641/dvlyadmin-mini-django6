@@ -51,26 +51,43 @@ class DnDetailSerializer(BaseOutboundSerializer):
     def get_back_order_label_text(self, obj):
         return "是" if obj.back_order_label else "否"
 
+    def _get_goods_meta(self, goods_code: str) -> dict:
+        cache = getattr(self, "_goods_meta_cache", None)
+        if cache is None:
+            cache = {}
+            self._goods_meta_cache = cache
+        if goods_code not in cache:
+            goods_row = (
+                Goods.objects.filter(goods_code=goods_code, is_delete=False)
+                .values("goods_image", "goods_images", "goods_price", "goods_cost")
+                .first()
+            )
+            img = ""
+            unit_price = 0.0
+            if goods_row:
+                img = str(goods_row.get("goods_image") or "").strip()
+                if not img and isinstance(goods_row.get("goods_images"), list) and goods_row["goods_images"]:
+                    img = str(goods_row["goods_images"][0] or "").strip()
+                gp = float(goods_row.get("goods_price") or 0)
+                gc = float(goods_row.get("goods_cost") or 0)
+                unit_price = gp if gp > 0 else gc
+            cache[goods_code] = {"goods_image": img, "unit_price": unit_price}
+        return cache[goods_code]
+
     def to_representation(self, instance):
         data = super().to_representation(instance)
         if not data.get("goods_image") and instance.goods_code:
-            cache = getattr(self, "_goods_img_cache", None)
-            if cache is None:
-                cache = {}
-                self._goods_img_cache = cache
-            if instance.goods_code not in cache:
-                goods_row = (
-                    Goods.objects.filter(goods_code=instance.goods_code, is_delete=False)
-                    .values("goods_image", "goods_images")
-                    .first()
-                )
-                img = ""
-                if goods_row:
-                    img = str(goods_row.get("goods_image") or "").strip()
-                    if not img and isinstance(goods_row.get("goods_images"), list) and goods_row["goods_images"]:
-                        img = str(goods_row["goods_images"][0] or "").strip()
-                cache[instance.goods_code] = img
-            data["goods_image"] = cache[instance.goods_code]
+            data["goods_image"] = self._get_goods_meta(instance.goods_code)["goods_image"]
+        if instance.sale_price is not None:
+            data["sale_price"] = round(float(instance.sale_price), 2)
+        else:
+            base_qty = instance.picked_qty if (instance.dn_status >= 5 and instance.picked_qty) else instance.goods_qty
+            if base_qty and instance.goods_cost:
+                data["sale_price"] = round(float(instance.goods_cost) / base_qty, 2)
+            elif instance.goods_code:
+                data["sale_price"] = round(self._get_goods_meta(instance.goods_code)["unit_price"], 2)
+            else:
+                data["sale_price"] = 0.0
         return data
 
     class Meta:

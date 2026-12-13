@@ -255,3 +255,91 @@ class InboundAsnWorkflowTests(TestCase):
         self.assertTrue(len(sup_only_data["supplier_list"]) >= 1)
         self.assertEqual(sup_only_data["goods_list"], [])
         self.assertEqual(sup_only_data["bin_list"], [])
+
+    def test_asn_purchase_price_create_edit_and_sorted(self):
+        # 1. 创建时 SKU-ASN-001 传自定义进货价 12.5，SKU-ASN-002 不传则默认取 Goods.goods_cost(25.0)
+        create_resp = self.client.post(
+            "/api/inbound/asnlist/",
+            data={
+                "supplier": "收货测试供应商",
+                "items": [
+                    {"goods_code": "SKU-ASN-001", "goods_qty": 4, "purchase_price": 12.5},
+                    {"goods_code": "SKU-ASN-002", "goods_qty": 2},
+                ],
+            },
+            format="json",
+        )
+        self.assertEqual(create_resp.status_code, 200)
+        body = create_resp.json()
+        self.assertEqual(body["code"], 2000)
+        asn_id = body["data"]["id"]
+        self.assertEqual(body["data"]["total_cost"], 100.0)  # 4 * 12.5 + 2 * 25.0
+        detail_map = {d["goods_code"]: d for d in body["data"]["details"]}
+        self.assertEqual(detail_map["SKU-ASN-001"]["purchase_price"], 12.5)
+        self.assertEqual(detail_map["SKU-ASN-001"]["goods_cost"], 50.0)
+        self.assertEqual(detail_map["SKU-ASN-002"]["purchase_price"], 25.0)
+        self.assertEqual(detail_map["SKU-ASN-002"]["goods_cost"], 50.0)
+
+        # 2. 编辑时修改进货价格（包含 0 元赠品场景）
+        edit_resp = self.client.put(
+            f"/api/inbound/asnlist/{asn_id}/",
+            data={
+                "supplier": "收货测试供应商",
+                "items": [
+                    {"goods_code": "SKU-ASN-001", "goods_qty": 5, "purchase_price": 15.2},
+                    {"goods_code": "SKU-ASN-002", "goods_qty": 3, "purchase_price": 0},
+                ],
+            },
+            format="json",
+        )
+        self.assertEqual(edit_resp.status_code, 200)
+        edit_body = edit_resp.json()
+        self.assertEqual(edit_body["code"], 2000)
+        self.assertEqual(edit_body["data"]["total_cost"], 76.0)  # 5 * 15.2 + 3 * 0
+        edit_map = {d["goods_code"]: d for d in edit_body["data"]["details"]}
+        self.assertEqual(edit_map["SKU-ASN-001"]["purchase_price"], 15.2)
+        self.assertEqual(edit_map["SKU-ASN-001"]["goods_cost"], 76.0)
+        self.assertEqual(edit_map["SKU-ASN-002"]["purchase_price"], 0.0)
+        self.assertEqual(edit_map["SKU-ASN-002"]["goods_cost"], 0.0)
+
+        # 3. 修改商品表成本后确认分拣，仍应按该到货单的进货价格核算成本
+        self.goods1.goods_cost = 99.0
+        self.goods1.save(update_fields=["goods_cost"])
+        self.goods2.goods_cost = 88.0
+        self.goods2.save(update_fields=["goods_cost"])
+
+        self.assertEqual(self.client.post(f"/api/inbound/asnlist/{asn_id}/preload/").json()["code"], 2000)
+        self.assertEqual(self.client.post(f"/api/inbound/asnlist/{asn_id}/presort/").json()["code"], 2000)
+        sorted_resp = self.client.post(
+            f"/api/inbound/asnlist/{asn_id}/sorted/",
+            data={
+                "goodsData": [
+                    {"goods_code": "SKU-ASN-001", "goods_actual_qty": 4},
+                    {"goods_code": "SKU-ASN-002", "goods_actual_qty": 3},
+                ]
+            },
+            format="json",
+        )
+        self.assertEqual(sorted_resp.status_code, 200)
+        sorted_body = sorted_resp.json()
+        self.assertEqual(sorted_body["code"], 2000)
+        self.assertEqual(sorted_body["data"]["total_cost"], 60.8)  # 4 * 15.2 + 3 * 0
+        sorted_map = {d["goods_code"]: d for d in sorted_body["data"]["details"]}
+        self.assertEqual(sorted_map["SKU-ASN-001"]["purchase_price"], 15.2)
+        self.assertEqual(sorted_map["SKU-ASN-001"]["goods_cost"], 60.8)
+        self.assertEqual(sorted_map["SKU-ASN-002"]["purchase_price"], 0.0)
+        self.assertEqual(sorted_map["SKU-ASN-002"]["goods_cost"], 0.0)
+
+        # 4. 负数进货价格应被拒绝
+        bad_resp = self.client.post(
+            "/api/inbound/asnlist/",
+            data={
+                "supplier": "收货测试供应商",
+                "items": [
+                    {"goods_code": "SKU-ASN-001", "goods_qty": 1, "purchase_price": -1},
+                ],
+            },
+            format="json",
+        )
+        self.assertEqual(bad_resp.status_code, 200)
+        self.assertNotEqual(bad_resp.json()["code"], 2000)

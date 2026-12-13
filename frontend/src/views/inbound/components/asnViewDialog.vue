@@ -5,7 +5,7 @@
         :fullscreen="ismobile ? true : isFullScreen"
         :append-to-body="true"
         bodyPadding="16px"
-        width="880px"
+        width="980px"
         @closed="handleDialogClosed"
         @onChangeFullScreen="handleChangeFullScreen"
     >
@@ -32,8 +32,9 @@
                     <el-descriptions-item label="仓库联系方式">{{ viewData.warehouse_detail.warehouse_contact || '-' }}</el-descriptions-item>
                     <el-descriptions-item label="总重量(kg)">{{ Number(viewData.asn.total_weight || 0).toFixed(4) }}</el-descriptions-item>
                     <el-descriptions-item label="总体积(m³)">{{ Number(viewData.asn.total_volume || 0).toFixed(4) }}</el-descriptions-item>
+                    <el-descriptions-item label="总成本">{{ Number(viewData.asn.total_cost || 0).toFixed(2) }}</el-descriptions-item>
                     <el-descriptions-item label="创建人">{{ viewData.asn.creater || '-' }}</el-descriptions-item>
-                    <el-descriptions-item label="创建时间">{{ viewData.asn.create_datetime || '-' }}</el-descriptions-item>
+                    <el-descriptions-item label="创建时间" :span="2">{{ viewData.asn.create_datetime || '-' }}</el-descriptions-item>
                 </el-descriptions>
 
                 <el-table :data="viewData.asn_detail" border size="small" style="width: 100%; margin-top: 14px">
@@ -53,9 +54,19 @@
                             <span v-else style="color: #909399; font-size: 12px;">暂无</span>
                         </template>
                     </el-table-column>
-                    <el-table-column prop="goods_desc" label="商品描述" min-width="160" show-overflow-tooltip />
+                    <el-table-column prop="goods_desc" label="商品描述" min-width="150" show-overflow-tooltip />
+                    <el-table-column label="进货价格" width="95" align="right">
+                        <template #default="{ row }">
+                            {{ Number(row.purchase_price || 0).toFixed(2) }}
+                        </template>
+                    </el-table-column>
                     <el-table-column prop="goods_qty" label="通知数量" width="90" align="right" />
                     <el-table-column prop="goods_actual_qty" label="实到数量" width="90" align="right" />
+                    <el-table-column label="成本小计" width="95" align="right">
+                        <template #default="{ row }">
+                            {{ Number(row.goods_cost || 0).toFixed(2) }}
+                        </template>
+                    </el-table-column>
                     <el-table-column prop="sorted_qty" label="已入库" width="80" align="right" />
                     <el-table-column prop="goods_shortage_qty" label="短少" width="75" align="right" />
                     <el-table-column prop="goods_more_qty" label="多到" width="75" align="right" />

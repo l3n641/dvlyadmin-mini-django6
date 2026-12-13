@@ -187,6 +187,23 @@ class Initialize:
                 "cache": True,
                 "visible": True,
             },
+            {
+                "id": "stock_menu_costlayer_001",
+                "creator_id": self.creator_id,
+                "parent_id": "stock_menu_dir_001",
+                "icon": "Coin",
+                "name": "库存成本批次",
+                "sort": 9,
+                "type": 1,
+                "link_url": "",
+                "web_path": "/costlayer",
+                "component": "stock/costlayer",
+                "component_name": "costlayer",
+                "status": True,
+                "isautopm": False,
+                "cache": True,
+                "visible": True,
+            },
         ]
         self.save(Menu, self.menu_data, "库存管理菜单")
 
@@ -225,6 +242,11 @@ class Initialize:
             # 单项盘点记录 (handcountrecorder)
             {"id": 571, "menu_id": "stock_menu_hcrec_001", "name": "查询", "value": "handcountrecorder:Search", "api": "/api/stock/handcountrecorder/", "method": 0},
             {"id": 572, "menu_id": "stock_menu_hcrec_001", "name": "导出", "value": "handcountrecorder:Export", "api": "/api/stock/handcountrecorder/export_data/", "method": 1},
+            # 库存成本批次 (costlayer)
+            {"id": 581, "menu_id": "stock_menu_costlayer_001", "name": "查询", "value": "costlayer:Search", "api": "/api/stock/costlayer/", "method": 0},
+            {"id": 582, "menu_id": "stock_menu_costlayer_001", "name": "导出", "value": "costlayer:Export", "api": "/api/stock/costlayer/export_data/", "method": 1},
+            {"id": 583, "menu_id": "stock_menu_costlayer_001", "name": "初始化期初批次", "value": "costlayer:InitOpening", "api": "/api/stock/costlayer/init_opening/", "method": 1},
+            {"id": 584, "menu_id": "stock_menu_costlayer_001", "name": "查看分摊明细", "value": "costlayer:ViewAllocation", "api": "/api/stock/costallocation/", "method": 0},
         ]
         self.save(MenuButton, self.menu_button_data, "库存管理菜单按钮权限")
 

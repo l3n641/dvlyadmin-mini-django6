@@ -97,6 +97,19 @@
                 <template #total_cost="scope">
                     {{ Number(scope.row.total_cost || 0).toFixed(2) }}
                 </template>
+                <template #total_fifo_cost="scope">
+                    <span v-if="scope.row.dn_status >= 5">{{ Number(scope.row.total_fifo_cost || 0).toFixed(2) }}</span>
+                    <span v-else style="color: #909399;">-</span>
+                </template>
+                <template #total_gross_profit="scope">
+                    <span
+                        v-if="scope.row.dn_status >= 5"
+                        :style="{ color: Number(scope.row.total_gross_profit || 0) >= 0 ? '#67c23a' : '#f56c6c', fontWeight: 600 }"
+                    >
+                        {{ Number(scope.row.total_gross_profit || 0).toFixed(2) }}
+                    </span>
+                    <span v-else style="color: #909399;">-</span>
+                </template>
                 <el-table-column label="操作" fixed="right" width="330">
                     <template #header>
                         <div style="display: flex; justify-content: space-between; align-items: center;">
@@ -230,6 +243,8 @@ const columns: CrudColumn[] = [
     { label: '总重量(kg)', prop: 'total_weight', width: '115' },
     { label: '总体积(m³)', prop: 'total_volume', width: '115' },
     { label: '总金额', prop: 'total_cost', width: '105' },
+    { label: 'FIFO成本', prop: 'total_fifo_cost', width: '105' },
+    { label: '总毛利', prop: 'total_gross_profit', width: '105' },
     { label: '客户', prop: 'customer', minWidth: '150' },
     { label: '创建人', prop: 'creater', width: '110' },
     { label: '创建时间', prop: 'create_datetime', width: '170' },

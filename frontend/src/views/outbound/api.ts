@@ -49,7 +49,10 @@ export interface DnDetailItem extends BaseModel {
     delivery_damage_qty: number
     goods_weight: number
     goods_volume: number
+    sale_price?: number
     goods_cost: number
+    fifo_cost?: number
+    gross_profit?: number
     creater: string
     back_order_label: boolean
     back_order_label_text?: string
@@ -63,6 +66,8 @@ export interface DnListItem extends BaseModel {
     total_weight: number
     total_volume: number
     total_cost: number
+    total_fifo_cost?: number
+    total_gross_profit?: number
     customer: string
     creater: string
     bar_code: string
@@ -171,7 +176,42 @@ export interface WaveViewDetailData {
 export interface DnProductFormItem {
     goods_code: string
     goods_qty: number
+    sale_price?: number
     goods_image?: string
+}
+
+/** FIFO 利润统计汇总指标 */
+export interface ProfitSummaryMetrics {
+    order_count: number
+    sku_count: number
+    total_shipped_qty: number
+    total_revenue: number
+    total_fifo_cost: number
+    total_gross_profit: number
+    gross_margin_rate: number
+}
+
+/** FIFO 利润统计分组行 */
+export interface ProfitGroupItem {
+    group_key: string
+    dn_code: string
+    goods_code: string
+    goods_desc: string
+    customer: string
+    order_count: number
+    sku_count: number
+    shipped_qty: number
+    revenue: number
+    fifo_cost: number
+    gross_profit: number
+    gross_margin_rate: number
+    latest_datetime: string
+}
+
+/** FIFO 利润统计响应 */
+export interface ProfitSummaryData {
+    summary: ProfitSummaryMetrics
+    items: ProfitGroupItem[]
 }
 
 /** 发货单新增/编辑参数 */
@@ -341,6 +381,17 @@ const api = {
     }) => ajaxGet<OutboundOptionsData>({ url: `/api/outbound/outbound_options/`, params }),
     goodsSearch: (params?: { keyword?: string; goods_codes?: string; limit?: number }) =>
         ajaxGet<OutboundGoodsOption[]>({ url: `/api/outbound/goods_search/`, params }),
+
+    // FIFO 利润统计
+    profitSummary: (params?: {
+        group_by?: 'order' | 'sku' | 'customer'
+        dn_code?: string
+        goods_code?: string
+        customer?: string
+        source_code?: string
+        start_date?: string
+        end_date?: string
+    }) => ajaxGet<ProfitSummaryData>({ url: `/api/outbound/profit/summary/`, params }),
 }
 
 export default api

@@ -17,6 +17,8 @@ const columns: CrudColumn[] = [
     { label: '商品描述', prop: 'goods_desc', minWidth: '160' },
     { label: '到货通知书数量', prop: 'goods_qty', width: '130' },
     { label: '实际到货数量', prop: 'goods_actual_qty', width: '120' },
+    { label: '进货价格', prop: 'purchase_price', width: '105' },
+    { label: '商品成本', prop: 'goods_cost', width: '105' },
     { label: '到货短少数量', prop: 'goods_shortage_qty', width: '120' },
     { label: '多到货数量', prop: 'goods_more_qty', width: '110' },
     { label: '到货破损数量', prop: 'goods_damage_qty', width: '120' },

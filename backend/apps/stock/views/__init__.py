@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 
+from .cost_layer import StockCostAllocationViewSet, StockCostLayerViewSet
 from .cyclecount import (
     CyclecountModeDayViewSet,
     CyclecountRecorderViewSet,
@@ -12,6 +13,8 @@ from .stock import EmptyBinViewSet, OccupiedBinViewSet, StockBinViewSet, StockLi
 __all__ = [
     "StockListViewSet",
     "StockBinViewSet",
+    "StockCostLayerViewSet",
+    "StockCostAllocationViewSet",
     "EmptyBinViewSet",
     "OccupiedBinViewSet",
     "CyclecountModeDayViewSet",
